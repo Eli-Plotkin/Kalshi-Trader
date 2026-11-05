@@ -183,5 +183,6 @@ completed Kalshi's own location verification.
 - Run it (dry run): `python -m nba_trading.main`; dashboard: `streamlit run nba_trading/dashboard/app.py`
 - Check the Kalshi endpoints (read-only): `python -m kalshi.preflight`
 - Architecture and write policies: [`docs/system-architecture.md`](docs/system-architecture.md)
+- AWS setup (S3 buckets, IAM keys, EC2 server): [`docs/aws-setup.md`](docs/aws-setup.md)
 - Deploying the backend to a server: [`docs/deployment.md`](docs/deployment.md)
 - Deploying the dashboard on a separate host: [`docs/frontend-deployment.md`](docs/frontend-deployment.md)

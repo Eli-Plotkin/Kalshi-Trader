@@ -68,15 +68,21 @@ Example AWS IAM policies for the frontend (replace the bucket names and prefixes
      "Resource": ["arn:aws:s3:::CONTROL-BUCKET/kalshi-bot/control/pause.json",
                   "arn:aws:s3:::CONTROL-BUCKET/kalshi-bot/control/ack.json"]},
     {"Effect": "Allow", "Action": ["s3:PutObject"],
-     "Resource": ["arn:aws:s3:::CONTROL-BUCKET/kalshi-bot/control/pause.json"]}
+     "Resource": ["arn:aws:s3:::CONTROL-BUCKET/kalshi-bot/control/pause.json"]},
+    {"Effect": "Allow", "Action": ["s3:ListBucket"],
+     "Resource": ["arn:aws:s3:::DATA-BUCKET", "arn:aws:s3:::CONTROL-BUCKET"]}
   ]
 }
 ```
 
+A complete AWS walkthrough (buckets, both users' policies, a check that the scoping works) is in [aws-setup.md](aws-setup.md).
+
 Notes:
 
-- The frontend never lists or deletes. If the logs show `AccessDenied` on a list call, add
-  `s3:ListBucket` limited to the prefix with a condition, rather than widening `GetObject`.
+- The frontend never lists or deletes objects, but it does need `s3:ListBucket` on the two (dedicated) buckets: S3 answers a
+  missing key (for example `ack.json` before the first pause) with 404 only if the caller may list the bucket, otherwise with
+  403 AccessDenied, which the code treats as an error rather than "not found yet". Do not add a prefix condition to that
+  statement; it does not apply to the existence check of a plain `GetObject`.
 - Treat both buckets as private: the data bucket holds your full trade history.
 - Resume is deliberately **not** possible from the frontend. Even with the frontend's keys, nothing in the
   UI can clear the pause; that needs `python -m nba_trading.control resume` on the backend server. The bot
