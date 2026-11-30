@@ -247,3 +247,9 @@ data/*.out
 .env.*
 !.env.example
 !.env.frontend.example
+
+# Local analysis reports (results stay out of the public repo)
+reports/
+
+# Archived autoresearch loop: its data views, ledger and results stay local
+archive/autoresearch/state/

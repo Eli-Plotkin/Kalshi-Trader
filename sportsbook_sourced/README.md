@@ -1,7 +1,7 @@
 # Sportsbook-Sourced Kalshi Edge Scanner
 
 This package is the active sports-market architecture track in the repo. It is
-separate from `agent_trader/`: sportsbook consensus provides fair value, and
+separate from the archived `archive/agent_trader/`: sportsbook consensus provides fair value, and
 deterministic code decides whether a Kalshi quote is tradeable.
 
 ## Thesis

@@ -202,7 +202,7 @@ Scheduler jobs (all APScheduler 3.11.2, UTC, default in-memory store and thread 
 ### 2.5 Out of scope here
 
 `sportsbook_sourced/` (paper-only sportsbook-anchored scanner, own `data/sportsbook_sourced.sqlite`),
-`agent_trader/` (frozen LLM experiment), `misprice_discovery/` (offline research and backtests, e.g.
+`archive/` (retired experiments), `misprice_discovery/` (offline research and backtests, e.g.
 `edge_validation.py`; some scripts call public Kalshi/NBA endpoints to build CSV datasets). None of them is
 deployed by `docker-compose.yml` and none touches `nba_ledger.sqlite`.
 

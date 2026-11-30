@@ -1,6 +1,6 @@
 """Sportsbook-sourced Kalshi edge scanner.
 
-This package is intentionally separate from `agent_trader`: the fair price comes
+This package is intentionally separate from the archived `agent_trader`: the fair price comes
 from sportsbook odds, not an LLM research/decision cascade.
 """
 

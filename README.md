@@ -1,8 +1,9 @@
 # Kalshi-Trader
 
-Monorepo for Kalshi trading experiments. The active architecture track is
-`sportsbook_sourced/`: a deterministic scanner that uses sportsbook moneyline
-odds as the fair-value anchor for Kalshi sports markets.
+Finds and trades statistically profitable edges in Kalshi sports markets. Two strategies:
+the pre-game favorite-price-band bot (`nba_trading/`, being prepared for live trading in the
+cloud) and sportsbook alignment (`sportsbook_sourced/`, pricing Kalshi against de-margined
+sportsbook odds; paper-only so far).
 
 ## Packages
 
@@ -10,12 +11,11 @@ odds as the fair-value anchor for Kalshi sports markets.
 | --- | --- | --- |
 | `sportsbook_sourced/` | Sportsbook-consensus edge scanner with paper fills, SQLite persistence, and settlement PnL evaluation (CLV evaluation is still scaffolding). | `python -m sportsbook_sourced.cli scan` |
 | `kalshi/` | Signed-request HTTP client, shared credentials, and a read-only `preflight` check. No trading logic. | imported by packages; `python -m kalshi.preflight` |
-| `agent_trader/` | Frozen LLM-driven research/trading experiment. Kept for reference, not the active path. | `python -m agent_trader.scheduler` |
 | `nba_trading/` | NBA favorite-price-band bot, being prepared for live trading. The only package with real order placement; dry run by default, never yet run live. SQLite ledger, read-only dashboard, order reconciliation. See [`docs/architecture.md`](docs/architecture.md) Part 2. | `python -m nba_trading.main [--live]` |
-| `misprice_discovery/` | Historical research scripts, simulations, and validation helpers. | module-specific scripts |
+| `misprice_discovery/` | Sports research: dataset builders, in-game price data, and validation tools (walk-forward, null models, friction). | module-specific scripts |
+| `archive/` | Retired experiments (LLM trader, non-sports research), untested, kept for reuse. See [`archive/README.md`](archive/README.md). | none |
 
-`sportsbook_sourced/` is intentionally separate from `agent_trader/`. In this
-design, the LLM is not the trader: deterministic code owns odds conversion,
+In `sportsbook_sourced/`, deterministic code owns odds conversion,
 de-vigging, fair-price construction, event mapping, edge calculation, fees,
 buffers, sizing, paper fills, and evaluation records.
 
@@ -161,10 +161,6 @@ Known remaining work:
 - Calibrate liquidity, mapping, and edge thresholds against observed scans.
 - Add a real execution layer only after paper CLV/PnL is measured.
 
-The old `agent_trader/` LLM agent is paused at `v0-frozen`: its pipeline ran
-end-to-end and wrote decision rows, but it stopped before meaningful forward
-paper trading. It remains useful as reference code, but it is not the current
-architecture.
 
 ## NBA Bot Status
 

@@ -1,20 +1,16 @@
 # Kalshi-Trader Architecture
 
-*Last updated: 2026-10-29*
+*Last updated: 2026-11-29*
 
-This repo has three trading architectures across its history, plus a research
-package. `sportsbook_sourced/` is the active development track — deterministic,
-code-owned pricing with sportsbook odds as the fair-value anchor, currently
-paper-only. `nba_trading/` is a simpler bot (a fixed price band) that is the only
-package in the repo with real order-placement code wired up, and it is the one
-being prepared for live trading; it has run as a dry run only and has never
-placed a real order. `agent_trader/` is the
-earliest, frozen experiment where an LLM cascade did the research and trading
-judgment. `misprice_discovery/` is research scripts and simulators, not a
-trading system — see the root [`README.md`](../README.md) for that one. See
-the README also for the full package inventory and current project status;
-this document goes one level deeper on how each trading system is put
-together.
+The repo is now sports-only: it hunts for statistically profitable trades in Kalshi sports
+markets. It has two trading systems and a research package. `nba_trading/` runs the
+pre-game favorite-price-band strategy. It is the only package that places real orders and
+the one being prepared for live trading in the cloud (dry run so far, no real order yet).
+`sportsbook_sourced/` prices Kalshi markets against de-margined sportsbook odds, paper-only
+for now. `misprice_discovery/` holds the research scripts and validation tools. Retired
+experiments (the LLM trader, the non-sports research) live in [`archive/`](../archive/README.md).
+See the root [`README.md`](../README.md) for the package inventory and status; this document
+goes one level deeper on how each trading system is put together.
 
 **If you're looking for the package that can place real orders with real
 money, it's [`nba_trading/`](#part-2--nba_trading-earlier-nba-price-segment-bot),
@@ -154,8 +150,8 @@ decisions), see [`sportsbook_sourced/CLAUDE.md`](../sportsbook_sourced/CLAUDE.md
 Built up to the point of being ready to try with real money, but **it has never
 placed a real order**: it runs as a dry run (the default), and the one real-order
 attempt was rejected by Kalshi's location verification. It is the only package
-that calls `kalshi.client.place_limit_order`; `sportsbook_sourced/` and
-`agent_trader/` are paper/simulated only. The detailed, code-verified picture
+that calls `kalshi.client.place_limit_order`; `sportsbook_sourced/` is
+paper/simulated only. The detailed, code-verified picture
 (components, data stores, write policies, failure modes, ranked gaps) is in
 [`system-architecture.md`](system-architecture.md); the order-reconciliation design
 is in [`design-g4-reconciliation.md`](design-g4-reconciliation.md); running it on a
@@ -279,70 +275,3 @@ The ranked list with evidence is `system-architecture.md` section 8.2. The headl
   unfilled part of a partly filled order is counted in equity (review item F8).
 - Manual trades made on the same account in NBA game markets are adopted into the ledger and
   would contaminate the live-edge statistics.
-
----
-
-## Part 3 — Historical: `agent_trader/` (frozen)
-
-> **Status: frozen at `v0-frozen`, not the active architecture.** This
-> section is kept for reference. The pipeline described below ran
-> end-to-end and wrote decision rows to a SQLite chain log, but it was
-> paused before meaningful forward paper trading, and before most of the
-> self-improvement machinery in this design (Phases 2–4 below) was ever
-> built. See the root `README.md` for current status. Do not read this
-> section as a description of what runs today.
-
-### Thesis
-
-An LLM agent that trades prediction markets, grades itself against reality,
-and proposes its own improvements — where every improvement is measured on
-real past decisions before it ships, not just argued for by another LLM.
-The design goal was "measured prompt evolution over a replayable history":
-an LLM suggests prompt changes, but code replays them against stored past
-decisions and scores them before anything ships.
-
-### Per-cycle pipeline
-
-Five LLM calls per market, escalating in cost as evidence accumulates
-(`agent_trader/orchestrator.py`):
-
-| Stage | Model | Job |
-|---|---|---|
-| Triage | Haiku | Reject most markets cheaply |
-| Research Plan | Sonnet | What questions matter? |
-| Decision Framework | Sonnet | What criteria define a buy? |
-| Research | Sonnet + web | Gather evidence |
-| Decision | Opus | Final call with a self-predicted `expected_outcome` |
-
-Each call's full input/output was logged to a `chain_log` SQLite table
-(`agent_trader/runtime.py`) with prompt version IDs, so a loss could in
-principle be attributed to wrong research, wrong framework, or wrong
-judgment. `agent_trader/scheduler.py` ran this as an APScheduler job every
-30 minutes, plus a daily reflection job, with a killswitch
-(`runtime.Killswitch`) tracking consecutive API errors and malformed LLM
-responses.
-
-### Design beyond the base cycle (mostly unbuilt)
-
-The fuller design called for: a paper-trading simulator wrapping the real
-Kalshi client (`PaperKalshiClient`) so fills could be measured without real
-money; a Phase 2 evaluation loop that would replay candidate prompts
-against a held-out set of graded historical decisions and auto-promote
-winners in paper mode; a Phase 2.5 per-stage model bake-off; Phase 3
-retrieval-based memory over past graded decisions; and Phase 4
-meta-reflection proposing structural changes. Of these, only the base
-5-stage cycle and the chain-log dataset were actually implemented and run.
-The paper simulator, the evaluation/auto-promotion loop, and the later
-phases were designed in detail but not built before the project was
-paused — `sportsbook_sourced/` is the design's rebuttal-by-experience: the
-follow-up project deliberately moved probability estimation and sizing out
-of the LLM and into code.
-
-### Why it was paused
-
-The retrospective conclusion (echoed in `sportsbook_sourced/CLAUDE.md`) was
-roughly: no edge in liquid markets without an information advantage, maybe
-an edge in narrow niches. Rather than keep iterating on the LLM-judgment
-approach, the project pivoted to `sportsbook_sourced/`'s
-deterministic-pricing model. `agent_trader/` remains in the repo as
-reference code and is not scheduled for further development.

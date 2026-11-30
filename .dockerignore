@@ -41,5 +41,6 @@ __pycache__/
 .claude/
 .DS_Store
 
-# Large research artefacts not needed at runtime
+# Archived experiments and large research artefacts not needed at runtime
+archive/
 *.csv
