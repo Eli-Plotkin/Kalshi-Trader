@@ -417,6 +417,9 @@ def test_no_credentialed_modules_are_imported(tmp_path):
             "bad=[m for m in sys.modules if m.startswith(('kalshi', 'trader.kalshi'))"
             " or m in ('boto3','requests')]; "
             "print(bad)")
-    env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p))   # this run's import path
+    root = os.path.dirname(os.path.abspath(__file__))
+    while not os.path.exists(os.path.join(root, "pyproject.toml")):     # the repo root, wherever this file is
+        root = os.path.dirname(root)
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join([os.path.join(root, "src"), root]))
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=str(tmp_path), env=env)
     assert out.stdout.strip() == "[]", out.stdout + out.stderr
