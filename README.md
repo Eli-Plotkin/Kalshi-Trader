@@ -25,6 +25,7 @@ are the current code.
 python -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
+export PYTHONPATH=src:.   # the trader package lives under src/ (pytest sets this itself)
 ```
 
 Run the tests:

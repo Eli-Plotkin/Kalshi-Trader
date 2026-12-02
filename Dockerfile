@@ -7,7 +7,7 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    PYTHONPATH=/app \
+    PYTHONPATH=/app/src:/app \
     TZ=UTC
 
 # tzdata: zoneinfo (America/New_York) is used by the scheduler.
@@ -26,12 +26,14 @@ COPY requirements-backend.txt ./
 RUN pip install -r requirements-backend.txt
 
 # Application code: only what the bot and replicator import. Research code (misprice_discovery,
-# archive/), docs and tests are not shipped. (.dockerignore keeps secrets out.)
+# archive/), docs and tests are not shipped. (.dockerignore keeps secrets out.) src/ holds the
+# new trader package, which the old packages import during the restructure.
 COPY strategy_config.py ./
+COPY src ./src
 COPY kalshi ./kalshi
 COPY nba_trading ./nba_trading
 COPY deploy ./deploy
-RUN rm -rf nba_trading/tests
+RUN rm -rf nba_trading/tests && find src -type d -name tests -prune -exec rm -rf {} +
 
 # /app/data is the shared named volume (the SQLite ledger, which holds all durable state; the
 # kill-switch file; the bot log).
