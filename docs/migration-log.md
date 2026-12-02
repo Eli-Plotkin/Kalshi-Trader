@@ -603,3 +603,97 @@ Later:
 - `tests/integration/test_dashboard.py` imports `trader.dashboard.tests.test_remote`, which calls
   `pytest.importorskip("streamlit")` at import: without streamlit the whole file is skipped, including the
   ledger-only data tests (before, only the remote file was). Streamlit is installed wherever the tests run.
+
+### Step: 8 discovery
+
+Moved (one `move:` commit, checked by H3; `misprice_discovery/` is gone):
+
+- `misprice_discovery/{analyze_multisport,build_multisport_research_dataset,build_nba_research_dataset,
+  edge_validation,friction_simulator,get_nba_volatility_data,helpers,kelly_simulator,walk_forward_validation}.py`
+  -> `src/trader/discovery/`. Scripts run as `python -m trader.discovery.<script>` from the repo root.
+- Tests -> `src/trader/discovery/tests/` (all six files whole, plus the new `test_settings_wiring.py`).
+  Passing tests: 1,176 (1,142 plus 34 new, below). No test was skipped or removed.
+- File paths: datasets are still read and written relative to the working directory
+  (`kalshi_*_dataset.csv`, `kalshi_nba_volatility_data.csv`), as before. The default figure paths that
+  pointed into the package folder (`misprice_discovery/<name>.png`) now point into its new folder
+  (`src/trader/discovery/<name>.png`); `.gitignore` follows. `test_main_default_out_path_uses_band`
+  creates and checks that relative folder under its tmp working directory, as it did the old one.
+- Nothing outside the package imported it. `trader.discovery` imports only itself (A1, A8): no
+  `trader.engine`, `ledger` or Kalshi client import, and no old package (checked by importing every script
+  with only `src/` on the path).
+
+New modules:
+
+- `trader.discovery.settings`: frozen `Settings` (`PRICE_MIN`, `PRICE_MAX`, `SPORT`) and
+  `load_settings(environ=None)`, the engine's and dashboard's pattern. Same variables, defaults and strictness
+  as before (`STRATEGY_PRICE_MIN`/`_MAX` through `strategy_config`: unset or empty means 50/99, anything else must
+  parse as an int; `STRATEGY_SPORT` through `os.getenv(..., "NBA")`).
+- `trader.discovery.nba_schedule`: the one NBA schedule fetcher (below).
+
+`change:` commits, and why:
+
+- `change: delete the unused get_season_schedule_map from the discovery helpers`: no callers, no tests;
+  `NBA_SCOREBOARD_URL` and the `requests` import were used only by it.
+- `change: give discovery its own settings, read when each script parses its command line`: the five
+  analysis scripts read the band from `strategy_config` and the sport from `os.getenv` at import (D2; and new
+  code may not import `strategy_config`). Each `_parse_args` now calls `load_settings()` once and uses it for the
+  `--low`/`--high`/`--sport` defaults; the module constants `DEFAULT_LOW`, `DEFAULT_HIGH`, `DEFAULT_SPORT` and
+  analyze_multisport's unused `OUT_PNG` are gone (no test or other module used them).
+  `analyze_multisport.PRICE_LOW/PRICE_HIGH` (the band in its chart titles) start as `None`; `main()` sets them
+  before plotting, as it always did. New: 7 tests of the loader, a parity test against `strategy_config` in
+  `nba_trading/tests/test_settings_parity.py`, and 18 tests that every script takes its defaults from the
+  settings when it parses, flags still win, and a bad band stops it. Visible difference: a malformed
+  `STRATEGY_PRICE_MIN`/`_MAX` now fails when a script starts rather than when it is imported.
+- `change: import the discovery modules by package name and drop the tests' sys.path edit`: the modules
+  imported each other by bare name (`from helpers import ...`), which only worked from inside the folder or
+  with `misprice_discovery/tests/conftest.py` putting the folder on `sys.path` (E1). They now import
+  `misprice_discovery.<module>`, so the move only had to rename module paths; conftest held nothing else and is
+  deleted. The run instructions in the docstrings became `python -m ...`. (`get_nba_volatility_data` already
+  used the package import, so it could only be run with `-m` before.)
+- `change: fetch NBA schedules in one place, trader.discovery.nba_schedule`: the research builder's fetcher
+  (current CDN file, then archive files in parallel batches until the needed seasons are found, then the
+  stats.nba.com backfill that adds playoff games) moved unchanged into `nba_schedule`, with the season-string
+  helpers and `infer_required_seasons`; `get_event_key` moved next to `parse_event_ticker` in `helpers`. The
+  volatility script's own fetcher (`load_multiseason_schedules`: every season, sequential, its own timeouts and
+  stopping rule) is deleted; it now asks for the seasons its markets span. The multisport builder imports the
+  fetcher from its new home. Each script keeps its own `build_schedule_index`: they build different records
+  (the builder keeps preseason games and tip-off datetimes, the volatility script drops preseason and keeps a
+  timestamp), so they were not merged. `nba_schedule` has its own per-thread `requests.Session`, so the
+  builder's schedule calls no longer share a session with its Kalshi calls (no visible effect). New: 8 tests
+  (season helpers, seasons from tickers, the fetcher against a fake session: current file, archives, stopping
+  rule, stats backfill; the volatility script asks for its markets' seasons).
+  Visible difference, volatility script only: it fetches only the seasons it needs, with the builder's
+  timeouts, and gains the stats.nba.com backfill, so playoff games the CDN archives lack now get a tip-off time
+  and can appear in its CSV. With no NBA markets it now prints "No NBA schedule data" instead of "No new
+  qualifying games"; both write nothing. No test calls the network; a person may want to run
+  `python -m trader.discovery.get_nba_volatility_data` once.
+- `change: keep trader.discovery and its figures out of the image build context`: both images `COPY src`,
+  which would now ship the research code (neither image copied `misprice_discovery/` before) and the figures
+  the scripts write next to it. `.dockerignore` leaves out `src/trader/discovery/`; the Dockerfile comment says
+  so.
+- `change: point the docs at the research code's new home in trader.discovery`: README package table,
+  `architecture.md`, `system-architecture.md`, and the docstrings of `trader.engine.runner` and `strategy_config`.
+- `change: log step 8 discovery`: this entry.
+
+Process note: the first attempt at the move commit picked up two locally generated figures that had been
+ignored as `misprice_discovery/*.png` (the same commit changed that ignore line). The pre-commit gate let it
+through (H3 checks commits already on the branch, so it cannot see the one being made) and flagged it on the
+next commit attempt. That commit was undone with `git reset --soft` before anything was built on it, and
+remade without the figures; it was never pushed and no figure is in the branch history. The two local
+figures now sit in `src/trader/discovery/`, ignored by git and by Docker.
+
+Later:
+
+- `.env.example` still names `misprice_discovery/` in four comments; agents cannot read that file (G4), so a
+  person should change them to `trader.discovery`.
+- `strategy_config.py` is now read only by `nba_trading/config.py` and the parity tests (see step 7's note on
+  removing the old config modules together with `test_config.py` and `test_settings_parity.py`).
+- `pyproject.toml` (protected) still lists `misprice_discovery` in `testpaths`; a missing path is ignored.
+- Kept as they were: `edge_validation.kalshi_fee_cents` (numpy, fractional cents, a different quantity from
+  `trader.core.fees`) and `build_nba_research_dataset.settlement_pnl_cents` (one contract, no fee, also used by
+  the multisport builder); neither is the core function, so neither was renamed or rebuilt on it. The
+  volatility script keeps its own `get_session`, `price_to_cents` and candle helpers, close to but not the same
+  as the builder's (its `price_to_cents` parses differently); merging them would change its output and was not
+  part of this step. Pre-existing pyflakes warnings (unused imports in `friction_simulator` and
+  `kelly_simulator`, two f-strings without placeholders) moved as they were.
+- CI (protected) does not run or import the research code; nothing new for the person updating it.
