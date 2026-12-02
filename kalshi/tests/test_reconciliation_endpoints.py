@@ -11,7 +11,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from kalshi import client as kc
-from kalshi.client import KalshiClient
+from kalshi.client import KalshiClient, _cents_from_dollars, _count
 
 BASE = "https://api.elections.kalshi.com/trade-api/v2"
 
@@ -402,17 +402,17 @@ def test_settlements_paginate_empty_error(key_path):
                                          ("0.0000", 0), ("285.00", 28500), ("-0.0150", -2), (0.07, 7), (None, None),
                                          ("", None), ("abc", None), ("NaN", None), (True, None)])
 def test_dollar_string_to_cents_uses_decimal(value, cents):
-    assert kc._cents_from_dollars(value) == cents
+    assert _cents_from_dollars(value) == cents
 
 
 @pytest.mark.parametrize("value,n", [("285.00", 285), ("2.5", 3), (7, 7), ("-3.00", -3), (None, None), ("x", None)])
 def test_count_parsing(value, n):
-    assert kc._count({"c": value}, "c", None) == n
+    assert _count({"c": value}, "c", None) == n
 
 
 def test_float_binary_noise_does_not_misround():
     # 0.29 * 100 == 28.999999999999996 in float; Decimal must give 29.
-    assert kc._cents_from_dollars("0.29") == 29 and kc._cents_from_dollars(0.29) == 29
+    assert _cents_from_dollars("0.29") == 29 and _cents_from_dollars(0.29) == 29
 
 
 # --- safety: GET only, path-only signatures ------------------------------------
