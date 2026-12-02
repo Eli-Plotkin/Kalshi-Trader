@@ -378,3 +378,135 @@ Later:
   engine modules through `src/`. Nothing new for the person updating CI after phase 1.
 - Committing with `git commit -a` fails here: the gate self-tests run git while the hook's temporary
   index (`GIT_INDEX_FILE`) is set and leave a stray entry. Stage with `git add` and commit without `-a`.
+
+### Step: 6 engine core
+
+Moved (one `move:` commit, checked by H3; `nba_trading/replication/` and `nba_trading/main.py` are gone):
+
+- The bot, split by job in a `change:` commit first (below), then moved with the same module names:
+  `nba_trading/{state,records,killswitch,orders,cycle,settlement,health,planner,runner}.py` ->
+  `src/trader/engine/`, and `nba_trading/main.py` -> `src/trader/engine/__main__.py`. The bot runs as
+  `python -m trader.engine [--live]`.
+  - `state`: what the running bot shares between jobs: `SETTINGS`, `LEDGER`, `SCHEDULER`, `CONTROL_POLLER`,
+    `CONTROL_BUILD_FAILED`, `DRY_RUN`, `TRADE_LOCK`.
+  - `records`: ledger writes: `event` (also the alert), `decision`, `equity_snapshot`, the saved schedule.
+  - `killswitch`: `kill_switch_source`/`kill_switch_active` and the control poller's start, first read, stop.
+  - `orders`: fill check, position sync and adoption, `resolve_order`/`resolve_pending`, startup
+    `recover_orders`, the legacy ambiguous-order fallback.
+  - `cycle`: one decision pass per game: `pre_game_job`, `_pre_game_body` (including the order itself), retries.
+  - `settlement`: `sync_fills`, `settle_open_orders`, `settle_paper_trades`.
+  - `health`: the 30-minute health job and its registration.
+  - `planner`: `setup_daily_schedule` and its job registration.
+  - `runner`: logging, liveness job, live confirmation, clock skew, `run_bot`, `_run_locked`, `_run_loop`, and
+    `main(argv)` (the command line, formerly the `__main__` block).
+- Replication and control glue: `nba_trading/replication/store.py` -> `src/trader/engine/replicate.py`
+  (`store_from_env`, `control_store_from_env`, `any_env_set`, plus `store_configured`/`build_store`, moved there
+  from the control CLI first); `replication/publisher.py` -> `engine/publish.py`; `replication/restore.py` ->
+  `engine/restore.py`; `nba_trading/control.py` -> `engine/admin.py` (the spec's `engine.admin`). Commands:
+  `python -m trader.engine.admin status|pause|resume`, `python -m trader.engine.publish`,
+  `python -m trader.engine.restore`. The publisher still gets `alerts.notify` and `read_beacon` as its callbacks.
+- Tests -> `src/trader/engine/tests/`: `test_main` -> `test_cycle`, `test_ledger` -> `test_ledger_wiring`,
+  `test_control` -> `test_remote_pause`, `test_control_latch` -> `test_remote_pause_latch`,
+  `test_replication_publisher` -> `test_publish`, `test_replication_restore` -> `test_restore`,
+  `test_replication_store` and `test_replication_hardening` -> `test_replicate`, the three beacon tests join
+  `test_liveness`; `conftest`, `fakes`, `test_wiring`, `test_concurrency`, `test_retry`, `test_review_fixes`,
+  `test_g4_reconciliation`, `test_state_store` keep their names. `test_wiring`'s check of
+  `nba_trading.config._float_env` stays with that module in `nba_trading/tests/test_config.py`.
+- Module paths in strings moved with them: the `Dockerfile` CMD, `deploy/entrypoint-bot.sh`, the compose
+  replicator command, the dashboard's lazy store imports and resume hint, the ledger's "python -m ... resume"
+  messages, and the dashboard isolation tests.
+- Passing tests: 1,113 (1,112 plus one new settings test, below). No test was skipped or removed.
+
+Settings: `runner.main()` calls `load_settings()` once and passes the object to `run_bot(dry_run, settings)`,
+which keeps it in `state.SETTINGS` for the jobs and calls `alerts.configure(settings)` (no longer at import).
+Every `config.X` is now `state.SETTINGS.X`. `admin` and `publish` load with
+`load_settings(require_credentials=False)`.
+
+Design choices:
+
+- Shared run state lives in one module (`state`), read as `state.X`, rather than being passed to every job as
+  an argument. The jobs already took `client, portfolio, high_water, scheduler, game, dry_run`; threading the
+  settings and ledger through every APScheduler job signature as well would have changed every call and test
+  for no behaviour gain. The settings are still read once, at startup, by the runner (D2), and nothing reads
+  them at import. Passing a run context explicitly fits phase 2's multi-run loop, which needs one per run.
+- Helpers called across modules lost their leading underscore (`_event` -> `records.event`, `_decide` ->
+  `records.decision`, `_snapshot` -> `records.equity_snapshot`, `_TRADE_LOCK` -> `state.TRADE_LOCK`,
+  `_sync_positions`, `_resolve_order`, `_resolve_pending`, `_schedule_fill_check`, `_reconcile_ambiguous_order`,
+  `_parse_utc`, `_kill_switch_source`, the three control-poller functions, `_register_health_job`). Every
+  cross-module call is module-qualified, so a test that patches `records.mark_game_fired` (say) still reaches
+  the caller in `cycle`.
+- `planner`, not `schedule`, so the module does not clash with the many local variables called `schedule`.
+- `replicate` holds only environment-to-store glue (no alerts import), because the old dashboard imports it
+  and the frontend image has no `requests`; the command lines are separate modules.
+- The admin and publisher command lines do not need Kalshi credentials, so `load_settings` gained
+  `require_credentials=False` (the replicator container has none).
+
+`change:` commits, and why:
+
+- `change: let the tools that never trade load settings without Kalshi credentials`: `require_credentials`
+  flag, plus a test (the extra passing test). Missing credentials stay empty instead of raising; a bad
+  `KALSHI_ENV` still raises.
+- `change: load the bot's settings once at startup and read them from trader.engine.settings`: main.py stopped
+  importing `nba_trading.config` and `kalshi.config`. The admin command line passes the kill-switch path to each
+  subcommand; the publisher configures alerts from `load_settings(require_credentials=False)`. Tests: an autouse
+  fixture gives every test the default settings (fake credentials, lookup delay 0 as before); config patches
+  became `use_settings()`/`use_kill_switch()` (the admin command line reads `KILL_SWITCH_FILE` from the
+  environment, so that helper sets both); the two "alerts get the config" tests now check that `run_bot` and the
+  publisher hand alerts their settings; `run_bot` is called with the test's settings. Visible differences: the
+  admin command line now also rejects an unknown `KALSHI_ENV` (it validated the strategy numbers before too, via
+  `nba_trading.config`). The publisher used to validate those variables at import, in every mode; it now
+  reads them only when it starts its loop (not for `--once` or `--healthcheck`), and also rejects an unknown
+  `KALSHI_ENV` there.
+- `change: build the control store next to the other stores built from the environment`: `store_configured`
+  and `build_store` from the control CLI into `nba_trading/replication/store.py`, so the bot did not depend on
+  the CLI module and the move could put all store glue in `replicate`. Tests patch `replicate.build_store`.
+- `change: split the bot's main.py by job, with the shared state in one module`: see the module list above.
+  Checked by undoing the qualification and renames and comparing every statement with the old file: only
+  docstrings, the "state.LEDGER is None" error text and the entry point (`__main__` block -> `runner.main`)
+  differ. Tests patch and call the module that owns each name. `test_review_fixes`' tolerant
+  `getattr(main, name, set()).clear()` of the "already reported" sets now names `orders`/`settlement`; left on
+  `main`, it would silently have stopped clearing them.
+- `change: keep the bot tests' beacon in tmp through the ledger path, not by patching alive_path`: the old
+  autouse patch of `liveness.alive_path` would, once in `trader/engine/tests`, also have replaced the function
+  `test_liveness.py` there checks. The default test settings now put `LEDGER_FILE` in tmp, so the beacon lands
+  there through the real function.
+- `change: fake only the store module in the remote dashboard tests, not its package`: the fixture also faked
+  the `nba_trading.replication` package; a module registered under its full name is enough (checked: without the
+  fake, 15 tests fail). Lets the move rename the faked module without restructuring the fixture.
+- `change: call the pause command line through an 'admin' alias in its tests`: so the move changed only imports.
+- `change: keep every bot module out of the dashboard in its isolation tests`: the move mapped the old
+  `nba_trading.main` there to `trader.engine.runner`; the bot is now several modules, so the source scan, both
+  subprocess `sys.modules` scans and the blocked-imports run now name all of them (step 2's lesson). The
+  dashboard may still import `trader.engine.replicate`.
+- `change: point the docs at the bot's new home in trader.engine`: README, `architecture.md`, `deployment.md`,
+  `frontend-deployment.md`, `design-replication.md`, `design-g4-reconciliation.md`, `system-architecture.md`, and
+  docstrings that named `main.py`; preflight's positions message names `orders._kalshi_positions`.
+- `change: log step 6 engine core`: this entry.
+
+Not deleted, because something still uses them:
+
+- `nba_trading/config.py` and `strategy_config.py`: the dashboard reads `config` (ledger path, kill switch,
+  drawdown and exposure limits), and `config` imports `strategy_config`; `misprice_discovery/` imports
+  `strategy_config` too. Steps 7 and 8.
+- `kalshi/config.py`: nothing runs it, but `nba_trading/tests/test_settings_parity.py` compares the new loader
+  with it. Deleting it would mean cutting that comparison, i.e. weakening a test; it goes with the parity test
+  when `nba_trading/config.py` goes (step 7). Until then the Makefile's fake credentials stay needed.
+
+Later:
+
+- CI (protected) still names the old modules: the backend import check
+  (`import nba_trading.main, nba_trading.replication.publisher, nba_trading.replication.restore,
+  nba_trading.control`) and the image check fail now; the frontend check imports `nba_trading.control` and
+  `nba_trading.replication.subscriber`. New names: `trader.engine` (`runner`, `publish`, `restore`, `admin`,
+  `replicate`). A person updates `.github/workflows/ci.yml`.
+- Step 7: the dashboard (old code) now imports `trader.engine.replicate` for `store_from_env` and
+  `control_store_from_env`. Once it is `trader.dashboard`, A1 forbids that: give it its own environment glue,
+  or move the two builders into `trader.ledger.replication.store` with the environment passed in (no
+  `os.environ` default, D1). Also delete `kalshi/config.py` and the parity test with `nba_trading/config.py`.
+- Operators: the commands changed (`python -m trader.engine`, `trader.engine.admin`, `.publish`, `.restore`);
+  compose, the entrypoint, the Dockerfile CMD and the docs follow. The backend image still copies `kalshi/`,
+  `nba_trading/` and `strategy_config.py`, which the bot no longer needs; harmless, left for a later cleanup.
+  Images not built (no Docker here).
+- Moved as is: `orders._kalshi_holdings` has no caller; some continuation lines in the split modules are no
+  longer aligned after qualification; `test_settings_parity.py`'s comment about conftest patching the lookup
+  delay on the old module is now stale (it no longer does; the comparison still passes).
