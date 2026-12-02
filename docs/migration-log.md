@@ -53,3 +53,67 @@ Commits:
 
 Later: images were edited but not built (no Docker here); a person should build both once.
 `docs/system-architecture.md` G11 names `settlement_pnl_cents` without a path, still accurate.
+
+### Step: 2 kalshi
+
+Moved (`kalshi/client.py` is deleted; every unit moved unchanged, checked by H3):
+
+- `src/trader/kalshi/session.py` (package root): `estimate_clock_skew`, `MAX_RETRY_AFTER_SECONDS`,
+  the skew constants, `MAX_PAGES`, `PAGE_LIMIT` and `KalshiSession` (constructor with the HTTP
+  session, GET-only retries and key loading; `clock_skew_seconds`; `_sign_request`; the signed-GET
+  helpers `_get_json` and `_get_paginated`).
+- `src/trader/kalshi/convert.py` (package root): the tolerant parsers (`_dec`, `_cents`, `_count`,
+  `_unix_ts`, ...) and `normalize_order/fill/position/settlement`. Pure.
+- `src/trader/kalshi/read/__init__.py`: `ORDER_STATUSES` and `KalshiReader(KalshiSession)`, every
+  read-only endpoint (including `get_order_status`, which is a GET).
+- `src/trader/kalshi/trade/__init__.py`: `KalshiClient(KalshiReader)`, adding `_to_v2_leg`,
+  `place_limit_order` and `cancel_order`.
+- Tests: `kalshi/tests/test_client.py` and `test_reconciliation_endpoints.py` ->
+  `src/trader/kalshi/tests/` (with `__init__.py`). Passing tests stay at 1,091.
+- Importers: `nba_trading/main.py` and `kalshi/preflight.py` import `KalshiClient` from
+  `trader.kalshi.trade`; `nba_trading/tests/test_review_fixes.py` takes `MAX_RETRY_AFTER_SECONDS`
+  from `trader.kalshi.session`; `nba_trading/tests/test_dashboard_remote.py` blocks
+  `trader.kalshi` (the whole new client package) where it blocked `kalshi.client`.
+
+Left in place, as instructed: `kalshi/config.py` (reads the environment), `kalshi/preflight.py` and
+its test `kalshi/tests/test_preflight.py` (it imports `kalshi.preflight`, so it cannot live in
+`trader.kalshi`). All move to the engine in step 5. Nothing in `trader.kalshi` reads the
+environment (D1): `base_url`, `key_id` and `key_file_path` are constructor arguments, as before.
+
+Design choices:
+
+- One object still reads and trades: `KalshiClient` in `trade` inherits `KalshiReader`, which
+  inherits `KalshiSession`. It keeps its name, constructor and every method, so callers changed
+  only their import. Code that must not trade (discovery, step 8) can use `KalshiReader`, which
+  has no order methods; A9 keeps `read` from importing `trade`.
+- The trading class is still called `KalshiClient` rather than e.g. `KalshiTrader`, because
+  renaming would touch every caller and test for no behavior gain. The engine step may rename it.
+- The root is split into `session` (I/O plumbing) and `convert` (pure JSON conversions) rather
+  than one fat `__init__.py`. `_get_json`/`_get_paginated` sit in `KalshiSession` as shared
+  signed-GET plumbing; only reads use them today.
+- The classes go in the `read`/`trade` package `__init__.py` files so the import paths are
+  `trader.kalshi.read.KalshiReader` and `trader.kalshi.trade.KalshiClient`.
+- Converting Kalshi JSON into `core` types (spec) is not done: the client returns the same dicts
+  as before. That is a behavior change for phase 2.
+
+Commits:
+
+- `change: move the main clock-skew test next to main's other clock-skew tests`:
+  `test_main_continues_when_the_measurement_is_unreliable` tested `nba_trading.main`, not the client,
+  and importing `nba_trading` is not allowed inside `trader.kalshi`. It moved to
+  `nba_trading/tests/test_state_store.py` unchanged apart from leaving its class.
+- `change: import the Kalshi number parsers directly in the reconciliation tests`: the tests used
+  the module alias `kc` both for the parsers and to patch `MAX_PAGES`; after the split those live in
+  different modules, so the parser tests import `_cents_from_dollars` and `_count` by name.
+- `change: split KalshiClient into session, reader and trading classes`: done inside
+  `kalshi/client.py` first, so the move after it is a pure relocation H3 can verify (H3 compares
+  whole top-level statements, so a class split cannot happen in a `move:` commit). Every method body
+  is identical; only the defining class changed.
+- `move: Kalshi client into trader.kalshi, split into session, read and trade`: the move above.
+- `change: point the docs at the Kalshi client's new home`: README package table,
+  `architecture.md`, `design-g4-reconciliation.md`, `system-architecture.md`.
+- `change: log step 2 kalshi`: this entry.
+
+Later: the pre-existing unused `except ... as e` in `get_orderbook` and `cancel_order` (pyflakes)
+was moved as is. Dockerfiles needed no change (they already copy `src/` and still copy `kalshi/`
+for config and preflight). CI module paths for the moved tests are a person's job after phase 1.
