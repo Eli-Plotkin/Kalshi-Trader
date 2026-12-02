@@ -410,13 +410,13 @@ def test_start_background_is_idempotent_per_dest(env):
     t3.join(5)
 
 
-def test_no_credentialed_modules_are_imported():
+def test_no_credentialed_modules_are_imported(tmp_path):
     import subprocess
     import sys
     code = ("import sys; import nba_trading.replication.subscriber as s; "
             "bad=[m for m in sys.modules if m.startswith(('kalshi', 'trader.kalshi'))"
             " or m in ('boto3','requests')]; "
             "print(bad)")
-    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
-                         cwd=os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(p for p in sys.path if p))   # this run's import path
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=str(tmp_path), env=env)
     assert out.stdout.strip() == "[]", out.stdout + out.stderr

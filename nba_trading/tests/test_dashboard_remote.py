@@ -455,7 +455,8 @@ print("ISOLATION_OK", len(at.tabs))
 def test_remote_app_imports_and_runs_without_kalshi_credentials(tmp_path):
     env = {k: v for k, v in os.environ.items() if k not in ("API_KEY_ID", "PRIVATE_KEY_PATH")}
     env.update(DASHBOARD_MODE="remote", DASHBOARD_DATA_DIR=str(tmp_path / "d"),
-               REPLICATION_LOCAL_DIR=str(tmp_path / "bucket"), PYTHONPATH=str(ROOT))
+               REPLICATION_LOCAL_DIR=str(tmp_path / "bucket"),
+               PYTHONPATH=os.pathsep.join([str(ROOT / "src"), str(ROOT)]))
     env.pop("DASHBOARD_PASSWORD", None)                        # also proves the refusal path needs no secrets
     out = subprocess.run([sys.executable, "-c", _ISOLATION_SCRIPT, APP], env=env, cwd=str(tmp_path),
                          capture_output=True, text=True, timeout=120)
