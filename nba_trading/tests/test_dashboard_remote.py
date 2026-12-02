@@ -23,8 +23,8 @@ from streamlit.testing.v1 import AppTest  # noqa: E402
 from nba_trading.dashboard import auth, remote  # noqa: E402
 from nba_trading.tests.test_dashboard import _seed  # noqa: E402
 
-ROOT = Path(__file__).resolve().parents[2]
-APP = str(ROOT / "nba_trading" / "dashboard" / "app.py")
+ROOT = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())   # the repo
+APP = str(Path(remote.__file__).with_name("app.py"))
 PASSWORD = "correct horse battery staple"
 
 
@@ -214,7 +214,7 @@ def test_password_is_compared_with_hmac_compare_digest(env, monkeypatch):
     _sync(env)
     _login(_run())
     assert calls and all(isinstance(a, bytes) and isinstance(b, bytes) for a, b in calls)
-    src = (ROOT / "nba_trading" / "dashboard" / "auth.py").read_text()
+    src = Path(auth.__file__).read_text()
     assert "hmac.compare_digest" in src and "==" not in re.sub(r'"[^"\n]*"|#.*', "", src).replace("!=", "")
 
 
@@ -431,7 +431,7 @@ def _imports_of(path):
 
 
 def test_dashboard_sources_never_import_kalshi_or_the_bot():
-    for f in (ROOT / "nba_trading" / "dashboard").glob("*.py"):
+    for f in Path(remote.__file__).parent.glob("*.py"):
         for name in _imports_of(f):
             assert not name.startswith(FORBIDDEN_PREFIXES), f"{f.name} imports {name}"
         tree = ast.parse(f.read_text())
@@ -708,7 +708,7 @@ def test_password_is_never_logged_printed_or_displayed(env, caplog, capsys):
     assert guess not in caplog.text and PASSWORD not in caplog.text
     assert guess not in out.out + out.err and PASSWORD not in out.out + out.err
     assert guess not in _text(at) and PASSWORD not in _text(at)
-    src = (ROOT / "nba_trading" / "dashboard" / "auth.py").read_text()
+    src = Path(auth.__file__).read_text()
     assert not re.search(r"\b(print|logging|logger|log)\b\s*[.(]", re.sub(r'"""[\s\S]*?"""|#.*', "", src))
 
 
@@ -824,7 +824,7 @@ def test_pause_goes_through_the_control_store_not_the_data_store(env):
 
 
 def test_remote_module_uses_only_the_documented_control_names():
-    tree = ast.parse((ROOT / "nba_trading" / "dashboard" / "remote.py").read_text())    # code only, no docstrings
+    tree = ast.parse(Path(remote.__file__).read_text())    # code only, no docstrings
     used = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)
             and isinstance(n.value, ast.Name) and n.value.id == "control"}
     assert used == {"read_pause", "read_ack", "request_pause"}, used
@@ -924,11 +924,6 @@ def test_frontend_docs_state_the_real_thresholds_and_key_model():
 # ---------------------------------------------------------------- real replication + control modules
 
 
-@pytest.mark.skipif(not all(hasattr(__import__(m, fromlist=["x"]), n)
-                            for m, n in (("trader.engine.replicate", "control_store_from_env"),
-                                         ("trader.ledger.control", "read_ack"),
-                                         ("trader.ledger.control", "write_ack"))),
-                    reason="control module without the control-store API")
 def test_end_to_end_with_the_real_modules_and_two_separate_buckets(tmp_path, monkeypatch):
     """Real publisher -> LocalDirStore data bucket -> real subscriber thread -> dashboard, and the pause
     through a SEPARATE control directory with the real control.read_pause / read_ack."""

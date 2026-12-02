@@ -149,7 +149,7 @@ def test_empty_ledger_is_handled(tmp_path):
 def test_app_renders_with_data_and_when_empty(seeded, tmp_path, monkeypatch):
     pytest.importorskip("streamlit")
     from streamlit.testing.v1 import AppTest
-    path = str(Path(__file__).resolve().parents[1] / "dashboard" / "app.py")
+    path = str(Path(data.__file__).with_name("app.py"))
 
     monkeypatch.setenv("LEDGER_FILE", str(seeded))
     at = AppTest.from_file(path, default_timeout=30).run()
@@ -171,7 +171,7 @@ def test_kill_toggle_writes_and_clears_the_real_file(seeded, tmp_path, monkeypat
     kill = tmp_path / "STOP_TRADING"
     monkeypatch.setenv("KILL_SWITCH_FILE", str(kill))
     monkeypatch.setenv("LEDGER_FILE", str(seeded))
-    path = str(Path(__file__).resolve().parents[1] / "dashboard" / "app.py")
+    path = str(Path(data.__file__).with_name("app.py"))
 
     at = AppTest.from_file(path, default_timeout=30).run()
     assert not kill.exists()
@@ -220,7 +220,7 @@ def test_app_renders_paper_source(tmp_path, monkeypatch):
     from streamlit.testing.v1 import AppTest
     _paper_ledger(tmp_path / "l.sqlite", ["yes", "yes", "no"])
     monkeypatch.setenv("LEDGER_FILE", str(tmp_path / "l.sqlite"))
-    at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "dashboard" / "app.py"),
+    at = AppTest.from_file(str(Path(data.__file__).with_name("app.py")),
                            default_timeout=30).run()
     assert not at.exception, at.exception
     assert any("Paper" in o for o in at.radio[0].options)
@@ -234,7 +234,7 @@ def test_external_kill_switch_changes_are_never_reverted_by_a_refresh(seeded, tm
     kill = tmp_path / "STOP_TRADING"
     monkeypatch.setenv("KILL_SWITCH_FILE", str(kill))
     monkeypatch.setenv("LEDGER_FILE", str(seeded))
-    at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "dashboard" / "app.py"),
+    at = AppTest.from_file(str(Path(data.__file__).with_name("app.py")),
                            default_timeout=30).run()
     assert at.toggle[0].value is False
 
@@ -249,7 +249,7 @@ def test_external_kill_switch_changes_are_never_reverted_by_a_refresh(seeded, tm
 
 
 def test_dashboard_body_is_a_10s_fragment():
-    src = (Path(__file__).resolve().parents[1] / "dashboard" / "app.py").read_text()
+    src = (Path(data.__file__).with_name("app.py")).read_text()
     assert "@st.fragment(run_every=REFRESH_SECONDS)" in src and "REFRESH_SECONDS = 10" in src
 
 

@@ -305,10 +305,10 @@ def test_worst_case_age_with_the_shipped_defaults_stays_inside_green():
     from nba_trading.dashboard import freshness, remote
     from trader.ledger.replication import publisher
 
-    root = Path(__file__).resolve().parents[2]
+    root = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
     docker = re.search(r"DASHBOARD_SYNC_SECONDS=(\d+)", (root / "Dockerfile.frontend").read_text())
     env_ex = re.search(r"^DASHBOARD_SYNC_SECONDS=(\d+)", (root / ".env.frontend.example").read_text(), re.M)
-    app_src = (root / "nba_trading" / "dashboard" / "app.py").read_text()
+    app_src = Path(freshness.__file__).with_name("app.py").read_text()
     refresh = int(re.search(r"^BANNER_REFRESH_SECONDS = (\d+)", app_src, re.M).group(1))
     body = int(re.search(r"^REFRESH_SECONDS = (\d+)", app_src, re.M).group(1))
     assert docker and env_ex
