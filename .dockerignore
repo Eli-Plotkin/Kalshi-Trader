@@ -43,4 +43,7 @@ __pycache__/
 
 # Archived experiments and large research artefacts not needed at runtime
 archive/
+# Research code (trader.discovery) and the figures its scripts write next to it: no image runs
+# them, and the figures can show a researched band.
+src/trader/discovery/
 *.csv

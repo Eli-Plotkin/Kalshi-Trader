@@ -25,9 +25,10 @@ WORKDIR /app
 COPY requirements-backend.txt ./
 RUN pip install -r requirements-backend.txt
 
-# Application code: only what the bot and replicator import. Research code (misprice_discovery,
-# archive/), docs and tests are not shipped. (.dockerignore keeps secrets out.) src/ holds the
-# new trader package, which the old packages import during the restructure.
+# Application code: only what the bot and replicator import. Research code (src/trader/discovery and
+# archive/, both left out by .dockerignore), docs and tests are not shipped. (.dockerignore keeps
+# secrets out.) src/ holds the new trader package, which the old packages import during the
+# restructure.
 COPY strategy_config.py ./
 COPY src ./src
 COPY kalshi ./kalshi
