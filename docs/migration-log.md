@@ -234,3 +234,54 @@ Later:
 - Images were not built (no Docker here). Both already copy `src/`, so no Dockerfile change was needed.
 - `src/trader/ledger/tests/test_replication_hardening.py` keeps a few unused imports it had before the
   move (pyflakes); left as they were.
+
+### Step: 4 strategies
+
+Moved (one `move:` commit, checked by H3; every function relocated unchanged):
+
+- `nba_trading/strategy.py` -> `src/trader/strategies/favorite_band/strategy.py`: `get_implied_ask`,
+  `identify_favorite`, `should_buy`, `compute_limit_price`. `favorite_band/__init__.py` is empty.
+- `compute_shares_to_buy` and `cap_shares` -> `src/trader/engine/sizing.py` (with `import math`).
+- Tests: `TestGetImpliedAsk`, `TestIdentifyFavorite`, `TestShouldBuy`, `TestComputeLimitPrice` ->
+  `src/trader/strategies/favorite_band/tests/test_strategy.py`; `TestComputeSharesToBuy` and the four
+  `cap_shares` tests -> `src/trader/engine/tests/test_sizing.py` (both `tests/` with `__init__.py`).
+- Importer: `nba_trading/main.py` now does `from trader.strategies.favorite_band import strategy` and
+  `from trader.engine import sizing`, so its call sites and `test_retry.py`'s
+  `monkeypatch.setattr(main.strategy, "compute_limit_price", ...)` are unchanged. There were no other
+  importers. Passing tests: 1,093 (1,092 plus one new test, below).
+
+Design choices:
+
+- The module is `favorite_band/strategy.py`, not the package `__init__.py`, matching the gate
+  self-test's example path and leaving `__init__.py` free for the phase 2 `Params`/`evaluate()`.
+- `get_implied_ask` went to `favorite_band` as this step's instructions said. The spec's migration
+  table says "implied ask to `core`"; today only the strategy uses it (core's admission test needs
+  two users). Phase 2 or the discovery step can move it to `core` once a second package needs it.
+- The functions keep their signatures; the snapshot/intents contract is phase 2.
+
+`change:` commits, and why (the order differs from the instructions; see the first item):
+
+- `change: log the missing-orderbook warning in the caller, not in identify_favorite`: made *before*
+  the move, not after as instructed. With `import logging` still in its module, the move commit would
+  have failed B2 (`logging` is not an allowed import in `strategies`) and C5, and every commit must
+  pass `make check`. `_pre_game_body` now emits the same `logging.warning` (root logger, same text)
+  when `identify_favorite` returns `None`, which happens only when neither book has an ask. A new test,
+  `nba_trading/tests/test_retry.py::test_missing_orderbooks_log_the_no_orderbook_warning`, pins the
+  message, level and logger; it passes on the code before and after the change.
+- `change: split the sizing functions out of nba_trading.strategy into nba_trading.sizing`: main.py
+  called them as `strategy.compute_shares_to_buy`/`strategy.cap_shares`; renaming those call sites to
+  `sizing.*` is not a module-path change, so H3 would reject it inside the move. Split in place first
+  (functions and tests unchanged, tests into `nba_trading/tests/test_sizing.py`), so the move only
+  changed import lines.
+- `change: point the docs at the strategy and sizing modules' new homes`: README package table rows for
+  `src/trader/strategies/` and `src/trader/engine/`; `system-architecture.md` component table and diagram.
+- `change: log step 4 strategies`: this entry.
+
+Later:
+
+- `kalshi/preflight.py` has the message "strategy.get_implied_ask expects no_dollars"; still true by
+  name, left as is (preflight moves in step 5).
+- The spec's migration table (protected) still lists `nba_trading/strategy.py` under "Today"; it
+  describes the plan, so nothing to do.
+- The strategy test file keeps its pre-existing unused `import pytest` (pyflakes).
+- Images not built; both already copy `src/`, so no Dockerfile change was needed.
