@@ -148,7 +148,7 @@ flowchart TB
 | Paper trades | `Ledger.unsettled_paper_candidates`, `record_paper_trade`, `settle_paper_trades` | In-band **dry-run** decisions (`action='buy'` or reason `in_band_unfunded` / `in_band_capped_to_zero`) become one-contract hypothetical trades at `limit_price` (fallback `ask_cents`), settled from the market `result`. First eligible decision per `game_id` only. |
 | Alerts | `alerts.py: notify`, `ping_healthcheck`, `flush` | Push to ntfy and/or webhook at `>= ALERT_MIN_LEVEL` (effective default **ERROR**), per-`kind` 15-min dedupe held in memory, daemon threads, 5 s timeout, all exceptions swallowed, URLs redacted. |
 | Ledger layer | `trader.ledger`: `schema` (schema, migrations), `write.Ledger`, `lock.InstanceLock`, `read` (dashboard queries); fee/PnL math in `trader.core.fees` | Schema, all SQL, transactions, legacy JSON import, single-instance flock. |
-| Config | `trader.engine.settings` (`load_settings()`, once at startup, kept in `state.SETTINGS`) | Env-driven: price band, bankroll fraction, limit buffer, drawdown and exposure limits (neutral placeholder defaults); paths; alert URLs; misfire graces; clock-skew thresholds (warn 2s, refuse live 30s). `load_settings()` raises at startup if `API_KEY_ID`/`PRIVATE_KEY_PATH` are missing (the publisher and the admin command line load without them). The dashboard still reads `nba_trading/config.py` and `strategy_config.py`. |
+| Config | `trader.engine.settings` (`load_settings()`, once at startup, kept in `state.SETTINGS`) | Env-driven: price band, bankroll fraction, limit buffer, drawdown and exposure limits (neutral placeholder defaults); paths; alert URLs; misfire graces; clock-skew thresholds (warn 2s, refuse live 30s). `load_settings()` raises at startup if `API_KEY_ID`/`PRIVATE_KEY_PATH` are missing (the publisher and the admin command line load without them). The dashboard has its own `trader.dashboard.settings` (ledger path, kill-switch file, the drawdown and exposure limits it displays), read at the top of each run. |
 
 Scheduler jobs (all APScheduler 3.11.2, UTC, default in-memory store and thread pool, `coalesce=True`):
 
@@ -172,7 +172,7 @@ Scheduler jobs (all APScheduler 3.11.2, UTC, default in-memory store and thread 
 | Pagination | `fetch_nba_markets` sends `limit=100` and does not follow the cursor (see 8.2 G6). |
 | Preflight | `python -m trader.engine.preflight`: read-only checks of auth, balance units, orderbook shape, positions field. `--place-test-order` refuses unless `KALSHI_ENV=demo`. Manual tool, not part of the runtime. |
 
-### 2.3 Frontend dashboard (`nba_trading/dashboard/`)
+### 2.3 Frontend dashboard (`src/trader/dashboard/`)
 
 * Streamlit single page (`app.py`) + pure data layer (`data.py`, unit-tested without Streamlit).
 * The page body is one `@st.fragment(run_every=30)`: every 30 s **per open browser session** it opens a fresh

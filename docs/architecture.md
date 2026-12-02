@@ -237,7 +237,7 @@ immediately for a game whose T-15 passed while tip-off has not.
 ```bash
 python -m trader.engine           # dry run (default): real data, no orders
 python -m trader.engine --live    # places real orders (asks you to type LIVE)
-streamlit run nba_trading/dashboard/app.py   # read-only dashboard + kill-switch toggle
+streamlit run src/trader/dashboard/app.py    # read-only dashboard + kill-switch toggle (PYTHONPATH=src)
 python -m trader.engine.preflight    # read-only checks of the Kalshi endpoints the bot uses
 ```
 

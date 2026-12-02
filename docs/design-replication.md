@@ -27,7 +27,7 @@ control-channel and frontend agents all build against these exact names, shapes 
  └────────────────────────────┘                                                                └──────────────────────────┘
 ```
 
-## 3. Storage interface (`trader.ledger.replication.store`; built from the environment by `trader.engine.replicate`)
+## 3. Storage interface (`trader.ledger.replication.store`; built from the environment by `trader.engine.replicate` and, for the dashboard, `trader.dashboard.stores`)
 
 ```python
 class Store:                                   # abstract
@@ -108,7 +108,7 @@ read_state(dest_dir) -> SyncState | None      # what the dashboard shows
   stale 60 s-180 s (amber); broken > 180 s (red) (see section 11.3 for how the age is measured). A fresh snapshot with an old `bot_heartbeat_at`
   (> 45 min) means "replication fine, **bot silent**".
 
-## 7. Remote pause (`trader.ledger.control`; CLI in `trader.engine.admin`, store glue in `trader.engine.replicate`)
+## 7. Remote pause (`trader.ledger.control`; CLI in `trader.engine.admin`, store glue in `trader.engine.replicate` and `trader.dashboard.stores`)
 
 The frontend cannot touch the backend's `STOP_TRADING` file, so it writes `control/pause.json` to the
 bucket: `{"paused": true, "requested_at": "<iso>", "by": "<label>", "reason": "<text>"}`.
@@ -193,7 +193,7 @@ sections 3-9, **this section wins**.
   `control.read_ack(store) -> dict | None` (None if missing; raises on transport errors). The dashboard
   shows "requested at X / acknowledged by bot at Y" and warns when there is no ack after 2 poll intervals.
   `resume` also deletes `control/ack.json`.
-- **Separate control bucket (so the frontend's data key can be read-only):** `trader.engine.replicate.control_store_from_env()`
+- **Separate control bucket (so the frontend's data key can be read-only):** `control_store_from_env()` (in `trader.engine.replicate` and, for the dashboard, `trader.dashboard.stores`)
   uses `CONTROL_*` variables (`CONTROL_BUCKET`, `CONTROL_PREFIX`, `CONTROL_ENDPOINT`, `CONTROL_REGION`,
   `CONTROL_ACCESS_KEY_ID`, `CONTROL_SECRET_ACCESS_KEY`, `CONTROL_LOCAL_DIR`) when `CONTROL_BUCKET` or
   `CONTROL_LOCAL_DIR` is set, else falls back to the `REPLICATION_*` store. Backend: bot reads/writes it

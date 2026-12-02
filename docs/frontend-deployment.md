@@ -145,7 +145,8 @@ does not sleep, or the banner will show a gap every time it wakes.
 Possible but the weakest fit:
 
 - The repo must be on GitHub (a private repo is fine, but your strategy code lives there). Main file:
-  `nba_trading/dashboard/app.py`. In *Advanced settings -> Secrets* paste top-level keys; they are exposed as
+  `src/trader/dashboard/app.py`, which needs `src` on `PYTHONPATH` (the app no longer edits `sys.path`; check
+  that the platform lets you set it before choosing this route). In *Advanced settings -> Secrets* paste top-level keys; they are exposed as
   environment variables:
 
   ```toml
@@ -244,7 +245,7 @@ No cloud needed. `REPLICATION_LOCAL_DIR` makes both sides use a directory as the
    ```bash
    DASHBOARD_MODE=remote DASHBOARD_PASSWORD=dev-only DASHBOARD_DATA_DIR=/tmp/dash-data \
    REPLICATION_LOCAL_DIR=/tmp/fake-bucket DASHBOARD_SYNC_SECONDS=5 \
-   streamlit run nba_trading/dashboard/app.py
+   PYTHONPATH=src streamlit run src/trader/dashboard/app.py
    ```
 
 3. Check: the login form appears and nothing else; a wrong password is refused; the right one shows the green banner;
