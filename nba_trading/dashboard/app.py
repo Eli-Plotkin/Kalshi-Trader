@@ -16,7 +16,6 @@ Two modes (DASHBOARD_MODE):
 from __future__ import annotations
 
 import os
-import sqlite3
 import sys
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
@@ -26,7 +25,7 @@ import streamlit as st
 
 from nba_trading import config
 from nba_trading.dashboard import auth, data, freshness, remote
-from trader.ledger.read import connect_ro
+from trader.ledger.read import ReadError, connect_ro
 
 st.set_page_config(page_title="NBA Bot", layout="wide")
 
@@ -147,7 +146,7 @@ def render():
             f = data.load_frames(conn)
         finally:
             conn.close()
-    except (sqlite3.Error, pd.errors.DatabaseError) as exc:
+    except (ReadError, pd.errors.DatabaseError) as exc:
         # sqlite errors raised while reading a table (pd.errors.DatabaseError kept for safety)
         if not REMOTE:
             raise

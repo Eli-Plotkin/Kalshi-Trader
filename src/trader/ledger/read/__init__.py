@@ -3,6 +3,10 @@ from __future__ import annotations
 
 import sqlite3
 
+# What a failed read raises (a corrupt or half-synced copy, a missing table). Callers catch this
+# name, so only the ledger imports sqlite3 (rule B8).
+ReadError = sqlite3.Error
+
 
 def connect_ro(path):
     """Open the ledger read-only (SQLite URI mode=ro).
