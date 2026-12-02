@@ -253,3 +253,7 @@ reports/
 
 # Archived autoresearch loop: its data views, ledger and results stay local
 archive/autoresearch/state/
+
+# Gate outputs (make check)
+.gate/
+.import_linter_cache/

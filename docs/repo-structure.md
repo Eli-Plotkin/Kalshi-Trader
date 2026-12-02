@@ -68,6 +68,9 @@ backtest replays the exact live code.
 - Kalshi is the authority on money; reconciliation checks the ledger against it.
 
 `ledger.read` is for everyone allowed to see the ledger; `ledger.write` only for the engine.
+Pieces both sides need (the schema, its version, migrations, the instance lock) live in the
+`ledger` package root, so `ledger.read` and `ledger.replication` never need `ledger.write`. The
+dashboard's queries live in `ledger.read`; no other package talks to the database (B8).
 `ledger.control` is the command channel between dashboard and engine: an account-wide pause and
 per-run pauses, each acknowledged by the engine.
 
@@ -131,7 +134,7 @@ Imports within a package are always allowed directly.
 | A4 | `kalshi` imports only `core` |
 | A5 | `ledger` imports only `core` |
 | A6 | `strategies` import only `core` |
-| A7 | `dashboard` imports only `core`, `ledger.read`, `ledger.control` |
+| A7 | `dashboard` imports only `core` and `ledger`, never `ledger.write` |
 | A8 | `discovery` imports only `core`, `strategies`, `kalshi.read` |
 | A9 | Only `engine` imports `kalshi.trade` |
 | A10 | Only `engine` imports `ledger.write` |
@@ -149,6 +152,7 @@ Each package has an allowlist; any other import fails. Adding a library is a rul
 | B5 | `engine` | standard library, plus `apscheduler`, `requests`, `urllib3`, `cryptography`, `dotenv` |
 | B6 | `dashboard` | standard library, plus `streamlit`, `pandas`, `dotenv` |
 | B7 | `discovery` | standard library, plus `pandas`, `numpy`, `requests`, `matplotlib`, `dotenv` |
+| B8 | all but `ledger` | no `sqlite3`: only the ledger talks to the database (tests excepted) |
 
 Tests inside a package may also use `pytest`. `importlib` and `runpy` are banned everywhere (E1).
 
@@ -190,13 +194,13 @@ The shared strategy test suite checks the behavior side: same input, same output
 |---|---|
 | F1 | A package's unit tests live inside it and follow its rules, plus `pytest` |
 | F2 | `tests/integration/` may import anything; nothing imports it |
-| F3 | A self-test plants one violation per rule in a temporary copy and must see each one caught |
+| F3 | A self-test plants one violation per rule in a temporary copy and must see each one caught; it also checks what the hook guard blocks and allows |
 
 ### G. Protecting the rules
 
 | ID | Rule |
 |---|---|
-| G1 | A Claude Code hook blocks agent edits to `.importlinter`, `scripts/gates/`, `Makefile`, `pyproject.toml`, `.claude/`, `.github/workflows/`, `.git/` and this document. Rule changes come from a person |
+| G1 | A Claude Code hook blocks agent edits to `.importlinter`, `scripts/gates/`, `Makefile`, `pyproject.toml`, `.claude/`, `.github/workflows/`, `.git/`, `CLAUDE.md` and this document. Rule changes come from a person |
 | G2 | CI runs `make check` from the committed files |
 | G3 | Agents cannot push, skip git hooks (`--no-verify`), force anything or change git config |
 | G4 | Agents run with no Kalshi credentials and cannot read `.env`, key files or `data/` |
@@ -205,7 +209,7 @@ The shared strategy test suite checks the behavior side: same input, same output
 
 | ID | Rule |
 |---|---|
-| H1 | Passing tests never fall below the baseline (996 on 2026-12-01). Tests may move; they may not vanish |
+| H1 | Passing tests never fall below the baseline (1,091 on 2026-12-02: 996 app tests plus the gate self-tests). Tests may move; they may not vanish |
 | H2 | Every commit on the migration branch starts with `move:` or `change:` |
 | H3 | A `move:` commit only relocates code: after replacing module paths, the removed and added code are identical, ignoring import statements. Anything else fails |
 
@@ -241,7 +245,8 @@ Steps:
    tests.
 3. Every commit passes `make check`. An old package is deleted once empty.
 4. Order: `core`, `kalshi`, `ledger`, `strategies`, `engine`, `dashboard`, `discovery`.
-   Dockerfiles, CI and docs change with each step.
+   Dockerfiles and docs change with each step. CI is protected, so a person updates its module
+   paths after phase 1; the branch is not pushed before then.
 5. No live trading until the migration is complete. Schema changes land before the first real
    trade.
 

@@ -1,0 +1,9 @@
+#!/bin/sh
+# H2: on the migration branch, every commit subject starts with "move: " or "change: ".
+# Protected file: agents cannot edit it.
+branch=$(git symbolic-ref --quiet --short HEAD 2>/dev/null)
+[ "$branch" = "restructure" ] || exit 0
+if ! head -n1 "$1" | grep -Eq '^(move|change): [^ ]'; then
+    echo "H2: commit subject must start with 'move: ' or 'change: ' (docs/repo-structure.md)" >&2
+    exit 1
+fi

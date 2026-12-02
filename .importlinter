@@ -1,0 +1,121 @@
+# Indirect dependency rules (section A of docs/repo-structure.md).
+# Direct-import allowlists per package are in scripts/gates/check_rules.py; this file adds the
+# safety-critical rules that must also hold through chains of imports.
+# Protected file: agents cannot edit it. No exceptions are allowed here (rule E3).
+
+[importlinter]
+root_package = trader
+
+[importlinter:contract:A1]
+name = A1 engine, dashboard and discovery never import each other
+type = independence
+modules =
+    trader.engine
+    trader.dashboard
+    trader.discovery
+
+[importlinter:contract:A2]
+name = A2 strategies never import each other
+type = independence
+modules =
+    trader.strategies.*
+
+[importlinter:contract:A3]
+name = A3 core imports none of our packages
+type = forbidden
+source_modules =
+    trader.core
+forbidden_modules =
+    trader.kalshi
+    trader.strategies
+    trader.ledger
+    trader.engine
+    trader.dashboard
+    trader.discovery
+
+[importlinter:contract:A4]
+name = A4 kalshi imports only core
+type = forbidden
+source_modules =
+    trader.kalshi
+forbidden_modules =
+    trader.strategies
+    trader.ledger
+    trader.engine
+    trader.dashboard
+    trader.discovery
+
+[importlinter:contract:A5]
+name = A5 ledger imports only core
+type = forbidden
+source_modules =
+    trader.ledger
+forbidden_modules =
+    trader.kalshi
+    trader.strategies
+    trader.engine
+    trader.dashboard
+    trader.discovery
+
+[importlinter:contract:A6]
+name = A6 strategies import only core
+type = forbidden
+source_modules =
+    trader.strategies
+forbidden_modules =
+    trader.kalshi
+    trader.ledger
+    trader.engine
+    trader.dashboard
+    trader.discovery
+
+[importlinter:contract:A7]
+name = A7 dashboard imports only core and ledger, never ledger.write
+type = forbidden
+source_modules =
+    trader.dashboard
+forbidden_modules =
+    trader.kalshi
+    trader.strategies
+    trader.engine
+    trader.discovery
+    trader.ledger.write
+
+[importlinter:contract:A8]
+name = A8 discovery imports only core, strategies and kalshi.read
+type = forbidden
+source_modules =
+    trader.discovery
+forbidden_modules =
+    trader.ledger
+    trader.engine
+    trader.dashboard
+    trader.kalshi.trade
+
+[importlinter:contract:A9]
+name = A9 only engine imports kalshi.trade
+type = forbidden
+source_modules =
+    trader.core
+    trader.strategies
+    trader.ledger
+    trader.dashboard
+    trader.discovery
+    trader.kalshi.read
+forbidden_modules =
+    trader.kalshi.trade
+
+[importlinter:contract:A10]
+name = A10 only engine imports ledger.write
+type = forbidden
+source_modules =
+    trader.core
+    trader.kalshi
+    trader.strategies
+    trader.dashboard
+    trader.discovery
+    trader.ledger.read
+    trader.ledger.control
+    trader.ledger.replication
+forbidden_modules =
+    trader.ledger.write

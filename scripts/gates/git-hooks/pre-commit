@@ -1,0 +1,5 @@
+#!/bin/sh
+# Blocks the commit unless the full gate passes (docs/repo-structure.md).
+# Installed with: git config core.hooksPath scripts/gates/git-hooks
+# Protected file: agents cannot edit it.
+exec make check
