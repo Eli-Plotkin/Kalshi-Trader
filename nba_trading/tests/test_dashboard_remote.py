@@ -63,7 +63,7 @@ def env(monkeypatch, tmp_path):
     fk = Fakes()
     import trader.ledger
 
-    store_mod = types.ModuleType("trader.engine.replicate")
+    store_mod = types.ModuleType("trader.dashboard.stores")
     store_mod.store_from_env = lambda: fk.store
     store_mod.control_store_from_env = lambda: fk.control_store
 
@@ -98,7 +98,7 @@ def env(monkeypatch, tmp_path):
     control.clear_pause = lambda store: fk.cleared.append(store)
 
     # A module registered under its full name is what `from a.b.c import x` finds; no parent needed.
-    for name, mod in (("trader.engine.replicate", store_mod),
+    for name, mod in (("trader.dashboard.stores", store_mod),
                       ("trader.ledger.replication.subscriber", sub), ("trader.ledger.control", control)):
         monkeypatch.setitem(sys.modules, name, mod)
     monkeypatch.setattr(trader.ledger, "control", control, raising=False)
@@ -333,7 +333,7 @@ def test_sync_error_before_any_data(env):
 def test_unstartable_sync_is_reported_not_raised(env, monkeypatch):
     def boom():
         raise RuntimeError("replication is not configured")
-    sys.modules["trader.engine.replicate"].store_from_env = boom
+    sys.modules["trader.dashboard.stores"].store_from_env = boom
     at = _login(_run())
     assert not at.exception
     assert any("Could not start the background sync" in e.value for e in at.error)
