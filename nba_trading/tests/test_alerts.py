@@ -1,11 +1,15 @@
 import json
 import threading
 import time
+import types
 from unittest.mock import MagicMock
 
 import pytest
 
-from nba_trading import alerts, config
+from nba_trading import alerts
+
+# The settings object the tests hand to alerts (the env fixture installs it and restores the old one).
+settings = types.SimpleNamespace()
 
 NTFY = "https://ntfy.example.com/secret-topic-123"
 HOOK = "https://hooks.example.com/services/SECRET/TOKEN"
@@ -25,7 +29,8 @@ def env(monkeypatch):
     for name, val in [("ALERT_NTFY_URL", ""), ("ALERT_WEBHOOK_URL", ""),
                       ("ALERT_MIN_LEVEL", "CRITICAL"), ("ALERT_COOLDOWN_MINUTES", 15),
                       ("HEALTHCHECK_URL", "")]:
-        monkeypatch.setattr(config, name, val, raising=False)
+        monkeypatch.setattr(settings, name, val, raising=False)
+    monkeypatch.setattr(alerts, "_settings", settings)
     clock = Clock()
     monkeypatch.setattr(alerts, "_clock", clock)
     post = MagicMock()
@@ -47,14 +52,14 @@ def test_noop_when_unconfigured(env):
 
 
 def test_level_threshold(env, monkeypatch):
-    monkeypatch.setattr(config, "ALERT_NTFY_URL", NTFY)
+    monkeypatch.setattr(settings, "ALERT_NTFY_URL", NTFY)
     assert alerts.notify("ERROR", "a", "m") is False
     assert alerts.notify("info", "b", "m") is False
     assert alerts.notify("CRITICAL", "c", "m") is True
     alerts.flush()
     assert env.post.call_count == 1
 
-    monkeypatch.setattr(config, "ALERT_MIN_LEVEL", "warning")
+    monkeypatch.setattr(settings, "ALERT_MIN_LEVEL", "warning")
     assert alerts.notify("WARNING", "d", "m") is True
     assert alerts.notify("INFO", "e", "m") is False
     alerts.flush()
@@ -62,7 +67,7 @@ def test_level_threshold(env, monkeypatch):
 
 
 def test_ntfy_request_shape(env, monkeypatch):
-    monkeypatch.setattr(config, "ALERT_NTFY_URL", NTFY)
+    monkeypatch.setattr(settings, "ALERT_NTFY_URL", NTFY)
     alerts.notify("CRITICAL", "drawdown", "Halted: drawdown 12%")
     alerts.flush()
     args, kwargs = env.post.call_args
@@ -75,7 +80,7 @@ def test_ntfy_request_shape(env, monkeypatch):
 
 
 def test_ntfy_non_ascii_title_is_safe(env, monkeypatch):
-    monkeypatch.setattr(config, "ALERT_NTFY_URL", NTFY)
+    monkeypatch.setattr(settings, "ALERT_NTFY_URL", NTFY)
     alerts.notify("CRITICAL", "kind’s\nx", "m")
     alerts.flush()
     title = env.post.call_args.kwargs["headers"]["Title"]
@@ -84,7 +89,7 @@ def test_ntfy_non_ascii_title_is_safe(env, monkeypatch):
 
 
 def test_webhook_json_shape(env, monkeypatch):
-    monkeypatch.setattr(config, "ALERT_WEBHOOK_URL", HOOK)
+    monkeypatch.setattr(settings, "ALERT_WEBHOOK_URL", HOOK)
     alerts.notify("CRITICAL", "kill", "stopped")
     alerts.flush()
     args, kwargs = env.post.call_args
@@ -100,15 +105,15 @@ def test_webhook_json_shape(env, monkeypatch):
 
 
 def test_both_channels(env, monkeypatch):
-    monkeypatch.setattr(config, "ALERT_NTFY_URL", NTFY)
-    monkeypatch.setattr(config, "ALERT_WEBHOOK_URL", HOOK)
+    monkeypatch.setattr(settings, "ALERT_NTFY_URL", NTFY)
+    monkeypatch.setattr(settings, "ALERT_WEBHOOK_URL", HOOK)
     alerts.notify("CRITICAL", "k", "m")
     alerts.flush()
     assert {c.args[0] for c in env.post.call_args_list} == {NTFY, HOOK}
 
 
 def test_dedupe_within_cooldown_and_resend_after(env, monkeypatch):
-    monkeypatch.setattr(config, "ALERT_NTFY_URL", NTFY)
+    monkeypatch.setattr(settings, "ALERT_NTFY_URL", NTFY)
     assert alerts.notify("CRITICAL", "loop", "m1") is True
     env.clock.t += 14 * 60
     assert alerts.notify("CRITICAL", "loop", "m2") is False
@@ -119,8 +124,8 @@ def test_dedupe_within_cooldown_and_resend_after(env, monkeypatch):
 
 
 def test_cooldown_configurable(env, monkeypatch):
-    monkeypatch.setattr(config, "ALERT_NTFY_URL", NTFY)
-    monkeypatch.setattr(config, "ALERT_COOLDOWN_MINUTES", 1)
+    monkeypatch.setattr(settings, "ALERT_NTFY_URL", NTFY)
+    monkeypatch.setattr(settings, "ALERT_COOLDOWN_MINUTES", 1)
     alerts.notify("CRITICAL", "k", "m")
     env.clock.t += 30
     assert alerts.notify("CRITICAL", "k", "m") is False
@@ -129,7 +134,7 @@ def test_cooldown_configurable(env, monkeypatch):
 
 
 def test_different_kinds_not_deduped(env, monkeypatch):
-    monkeypatch.setattr(config, "ALERT_NTFY_URL", NTFY)
+    monkeypatch.setattr(settings, "ALERT_NTFY_URL", NTFY)
     assert alerts.notify("CRITICAL", "a", "m") is True
     assert alerts.notify("CRITICAL", "b", "m") is True
     alerts.flush()
@@ -137,15 +142,15 @@ def test_different_kinds_not_deduped(env, monkeypatch):
 
 
 def test_below_threshold_does_not_start_cooldown(env, monkeypatch):
-    monkeypatch.setattr(config, "ALERT_NTFY_URL", NTFY)
+    monkeypatch.setattr(settings, "ALERT_NTFY_URL", NTFY)
     alerts.notify("INFO", "k", "m")
     assert alerts.notify("CRITICAL", "k", "m") is True
 
 
 @pytest.mark.parametrize("exc", [RuntimeError("boom"), TimeoutError("slow")])
 def test_exceptions_swallowed(env, monkeypatch, exc, caplog):
-    monkeypatch.setattr(config, "ALERT_NTFY_URL", NTFY)
-    monkeypatch.setattr(config, "ALERT_WEBHOOK_URL", HOOK)
+    monkeypatch.setattr(settings, "ALERT_NTFY_URL", NTFY)
+    monkeypatch.setattr(settings, "ALERT_WEBHOOK_URL", HOOK)
     env.post.side_effect = exc
     alerts.notify("CRITICAL", "k", "m")
     alerts.flush()  # must not raise
@@ -153,7 +158,7 @@ def test_exceptions_swallowed(env, monkeypatch, exc, caplog):
 
 
 def test_requests_exception_with_url_is_redacted(env, monkeypatch, caplog):
-    monkeypatch.setattr(config, "ALERT_NTFY_URL", NTFY)
+    monkeypatch.setattr(settings, "ALERT_NTFY_URL", NTFY)
     env.post.side_effect = alerts.requests.exceptions.ConnectionError(f"failed connecting to {NTFY}")
     with caplog.at_level("DEBUG"):
         alerts.notify("CRITICAL", "k", "m")
@@ -163,8 +168,8 @@ def test_requests_exception_with_url_is_redacted(env, monkeypatch, caplog):
 
 
 def test_success_logs_do_not_leak_urls(env, monkeypatch, caplog):
-    monkeypatch.setattr(config, "ALERT_NTFY_URL", NTFY)
-    monkeypatch.setattr(config, "ALERT_WEBHOOK_URL", HOOK)
+    monkeypatch.setattr(settings, "ALERT_NTFY_URL", NTFY)
+    monkeypatch.setattr(settings, "ALERT_WEBHOOK_URL", HOOK)
     env.post.return_value = MagicMock(status_code=200)
     with caplog.at_level("DEBUG"):
         alerts.notify("CRITICAL", "k", "m")
@@ -174,7 +179,7 @@ def test_success_logs_do_not_leak_urls(env, monkeypatch, caplog):
 
 
 def test_bad_status_logged_not_raised(env, monkeypatch, caplog):
-    monkeypatch.setattr(config, "ALERT_NTFY_URL", NTFY)
+    monkeypatch.setattr(settings, "ALERT_NTFY_URL", NTFY)
     env.post.return_value = MagicMock(status_code=500)
     with caplog.at_level("WARNING"):
         alerts.notify("CRITICAL", "k", "m")
@@ -184,15 +189,15 @@ def test_bad_status_logged_not_raised(env, monkeypatch, caplog):
 
 
 def test_notify_never_raises_on_bad_inputs(env, monkeypatch):
-    monkeypatch.setattr(config, "ALERT_NTFY_URL", NTFY)
-    monkeypatch.setattr(config, "ALERT_COOLDOWN_MINUTES", "garbage")
+    monkeypatch.setattr(settings, "ALERT_NTFY_URL", NTFY)
+    monkeypatch.setattr(settings, "ALERT_COOLDOWN_MINUTES", "garbage")
     assert alerts.notify(None, None, None) is False  # INFO < CRITICAL
     assert alerts.notify("CRITICAL", object(), object()) is True
     alerts.flush()
 
 
 def test_non_blocking(env, monkeypatch):
-    monkeypatch.setattr(config, "ALERT_NTFY_URL", NTFY)
+    monkeypatch.setattr(settings, "ALERT_NTFY_URL", NTFY)
     release, finished = threading.Event(), threading.Event()
 
     def slow_post(*a, **k):
@@ -210,7 +215,7 @@ def test_non_blocking(env, monkeypatch):
 
 
 def test_healthcheck_ok_and_fail(env, monkeypatch):
-    monkeypatch.setattr(config, "HEALTHCHECK_URL", HC)
+    monkeypatch.setattr(settings, "HEALTHCHECK_URL", HC)
     alerts.ping_healthcheck("ok")
     alerts.ping_healthcheck("fail")
     alerts.flush()
@@ -226,7 +231,7 @@ def test_healthcheck_trailing_slash_and_explicit_url(env):
 
 
 def test_healthcheck_not_deduped(env, monkeypatch):
-    monkeypatch.setattr(config, "HEALTHCHECK_URL", HC)
+    monkeypatch.setattr(settings, "HEALTHCHECK_URL", HC)
     alerts.ping_healthcheck("ok")
     alerts.ping_healthcheck("ok")
     alerts.flush()
@@ -234,7 +239,7 @@ def test_healthcheck_not_deduped(env, monkeypatch):
 
 
 def test_healthcheck_exception_swallowed_and_redacted(env, monkeypatch, caplog):
-    monkeypatch.setattr(config, "HEALTHCHECK_URL", HC)
+    monkeypatch.setattr(settings, "HEALTHCHECK_URL", HC)
     env.get.side_effect = alerts.requests.exceptions.Timeout(f"timed out {HC}")
     with caplog.at_level("DEBUG"):
         alerts.ping_healthcheck("ok")
@@ -243,7 +248,7 @@ def test_healthcheck_exception_swallowed_and_redacted(env, monkeypatch, caplog):
 
 
 def test_healthcheck_non_blocking(env, monkeypatch):
-    monkeypatch.setattr(config, "HEALTHCHECK_URL", HC)
+    monkeypatch.setattr(settings, "HEALTHCHECK_URL", HC)
     release, finished = threading.Event(), threading.Event()
 
     def slow_get(*a, **k):
@@ -256,3 +261,19 @@ def test_healthcheck_non_blocking(env, monkeypatch):
     release.set()
     alerts.flush()
     assert finished.is_set()
+
+
+def test_configure_sets_the_settings_every_call_reads(env, monkeypatch):
+    alerts.configure(types.SimpleNamespace(ALERT_NTFY_URL=NTFY, ALERT_MIN_LEVEL="INFO"))
+    assert alerts.notify("INFO", "k", "m") is True
+    alerts.flush()
+    assert env.post.call_count == 1
+
+
+def test_no_settings_at_all_is_a_silent_noop(env, monkeypatch):
+    monkeypatch.setattr(alerts, "_settings", None)
+    assert alerts.notify("CRITICAL", "k", "m") is False
+    assert alerts.ping_healthcheck("ok") is False
+    alerts.flush()
+    env.post.assert_not_called()
+    env.get.assert_not_called()

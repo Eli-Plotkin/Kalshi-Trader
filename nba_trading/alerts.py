@@ -10,9 +10,11 @@ the job raised. ``notify`` filters by ``ALERT_MIN_LEVEL`` (default ERROR, set in
 dies or hangs the pings stop and Healthchecks.io alerts you (dead-man's switch).
 ``alerts.flush()`` is called on shutdown so a last alert is not lost.
 
-Configuration (env, empty = disabled; see nba_trading/config.py):
-ALERT_NTFY_URL, ALERT_WEBHOOK_URL, ALERT_MIN_LEVEL, ALERT_COOLDOWN_MINUTES,
-HEALTHCHECK_URL. With nothing configured every function is a silent no-op.
+Configuration: the caller passes its settings to ``alerts.configure(settings)`` once; this module
+never reads the environment or a config module itself. ``settings`` is any object with the
+attributes ALERT_NTFY_URL, ALERT_WEBHOOK_URL, ALERT_MIN_LEVEL, ALERT_COOLDOWN_MINUTES and
+HEALTHCHECK_URL (empty = disabled), read at each call. The bot and the replicator pass
+``nba_trading.config``. Until configured, or with nothing set, every function is a silent no-op.
 
 Safety: network I/O happens on daemon threads with a short timeout, all
 exceptions are swallowed and logged, and URLs (which may embed secret topics or
@@ -26,8 +28,6 @@ import time
 from datetime import datetime, timezone
 
 import requests
-
-from nba_trading import config
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +44,9 @@ TIMEOUT_SECONDS = 5
 
 # Injectable clock (seconds, monotonic-like) for cooldown logic; tests replace it.
 _clock = time.monotonic
+
+# The settings object given to configure(); None until then (every function is a no-op).
+_settings = None
 
 _lock = threading.Lock()
 _last_sent = {}      # kind -> clock() value when last accepted
@@ -78,8 +81,14 @@ def _safe_exc(exc, *urls):
     return text
 
 
+def configure(settings):
+    """Use `settings` (attributes ALERT_NTFY_URL, ..., HEALTHCHECK_URL) for every later call."""
+    global _settings
+    _settings = settings
+
+
 def _cfg(name, default=""):
-    value = getattr(config, name, default)
+    value = getattr(_settings, name, default)
     return value.strip() if isinstance(value, str) else value
 
 

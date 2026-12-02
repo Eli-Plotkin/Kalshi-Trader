@@ -12,7 +12,7 @@ import argparse
 import logging
 import os
 
-from nba_trading import alerts
+from nba_trading import alerts, config
 from trader.ledger.replication.publisher import (
     DEFAULT_ALERT_AFTER_SECONDS, DEFAULT_HEARTBEAT_SECONDS, DEFAULT_TICK_SECONDS, logger, publish_once,
     run_forever, status_healthy)
@@ -66,6 +66,7 @@ def main(argv=None):
             return 1
         logger.info("published seq %d", m.seq)
         return 0
+    alerts.configure(config)
     run_forever(store, db_path,
                 tick_seconds=_env_float("REPLICATION_TICK_SECONDS", DEFAULT_TICK_SECONDS),
                 heartbeat_seconds=_env_float("REPLICATION_HEARTBEAT_SECONDS", DEFAULT_HEARTBEAT_SECONDS),

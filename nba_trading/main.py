@@ -39,6 +39,10 @@ from nba_trading import alerts
 from nba_trading import control
 from nba_trading.portfolio import HighWaterMark, Portfolio
 
+# Alerts read their URLs and thresholds from the settings they are given (at each call, so tests
+# that patch config still work). Step 6 of the migration moves this into startup.
+alerts.configure(config)
+
 # Set by run_bot(); None means "don't record" (unit tests, ad-hoc use).
 LEDGER = None
 # The running scheduler, set by _run_loop(). Jobs that need to queue follow-up jobs (the health

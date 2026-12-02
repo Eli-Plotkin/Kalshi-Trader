@@ -36,6 +36,16 @@ def test_cli_loop_sends_alerts_and_reads_the_liveness_beacon(env, monkeypatch, t
     assert seen["on_alert"] is alerts.notify and seen["read_alive"] is pubmod.read_beacon
 
 
+def test_cli_loop_gives_alerts_the_bot_config(env, monkeypatch, tmp_path):
+    from nba_trading import config
+    monkeypatch.setenv("REPLICATION_LOCAL_DIR", str(tmp_path / "loop-bucket"))
+    monkeypatch.delenv("REPLICATION_BUCKET", raising=False)
+    monkeypatch.setattr(alerts, "_settings", None)
+    monkeypatch.setattr(pubmod, "run_forever", lambda store, db_path, **kw: None)
+    assert pubmod.main(["--db", env.db]) == 0
+    assert alerts._settings is config
+
+
 def test_cli_healthcheck(env, monkeypatch, tmp_path):
     status = tmp_path / "s.json"
     monkeypatch.setenv("REPLICATION_STATUS_FILE", str(status))

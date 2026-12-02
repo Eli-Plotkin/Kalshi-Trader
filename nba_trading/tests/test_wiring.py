@@ -148,6 +148,10 @@ def test_live_confirmation_env_must_be_exactly_LIVE(monkeypatch, value):
     assert main._confirm_live("prod", "https://x", input_fn=no_terminal) is False
 
 
+def test_the_bot_gives_alerts_its_config():
+    assert alerts._settings is config
+
+
 def test_alert_defaults_catch_errors_not_only_critical():
     assert config.ALERT_MIN_LEVEL.upper() == "ERROR"
 
