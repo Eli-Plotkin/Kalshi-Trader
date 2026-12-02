@@ -234,7 +234,7 @@ def test_remote_app_imports_and_runs_without_kalshi_credentials(tmp_path):
     env = {k: v for k, v in os.environ.items() if k not in ("API_KEY_ID", "PRIVATE_KEY_PATH")}
     env.update(DASHBOARD_MODE="remote", DASHBOARD_DATA_DIR=str(tmp_path / "d"),
                REPLICATION_LOCAL_DIR=str(tmp_path / "bucket"),
-               PYTHONPATH=os.pathsep.join([str(ROOT / "src"), str(ROOT)]))
+               PYTHONPATH=str(ROOT / "src"))                 # as in the frontend image: no old packages
     env.pop("DASHBOARD_PASSWORD", None)                        # also proves the refusal path needs no secrets
     out = subprocess.run([sys.executable, "-c", _ISOLATION_SCRIPT, APP, ",".join(BOT_MODULES)], env=env,
                          cwd=str(tmp_path),
@@ -288,7 +288,10 @@ def test_frontend_requirements_contain_nothing_that_can_trade():
 
 
 def test_the_files_the_dockerfile_copies_exist_and_the_root_dockerignore_still_protects_secrets():
-    assert (ROOT / "strategy_config.py").exists() and (ROOT / "nba_trading").is_dir()
+    copied = re.findall(r"^COPY\s+(\S+)\s", _dockerfile(), re.M)
+    assert "src" in copied and (ROOT / "src" / "trader" / "dashboard" / "app.py").exists()
+    for c in copied:
+        assert (ROOT / c).exists(), c
     assert (ROOT / ".streamlit" / "config.toml").exists()
     ignore = (ROOT / ".dockerignore").read_text().split()
     for must in (".env", "*.pem", "data/", "*.sqlite"):
