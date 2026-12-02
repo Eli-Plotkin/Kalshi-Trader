@@ -16,9 +16,9 @@ def test_defaults():
 
 
 def test_every_variable_is_read():
-    s = load_settings({"STRATEGY_PRICE_MIN": "70", "STRATEGY_PRICE_MAX": "95",
+    s = load_settings({"STRATEGY_PRICE_MIN": "50", "STRATEGY_PRICE_MAX": "60",
                        "STRATEGY_SPORT": "NHL"})
-    assert (s.PRICE_MIN, s.PRICE_MAX, s.SPORT) == (70, 95, "NHL")
+    assert (s.PRICE_MIN, s.PRICE_MAX, s.SPORT) == (50, 60, "NHL")
     assert type(s.PRICE_MIN) is int and type(s.PRICE_MAX) is int
 
 

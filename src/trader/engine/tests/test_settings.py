@@ -40,7 +40,7 @@ def test_kill_switch_defaults_to_the_repo_root():
 
 
 def test_every_variable_is_read():
-    env = dict(CREDS, KALSHI_ENV="DEMO", STRATEGY_PRICE_MIN="70", STRATEGY_PRICE_MAX="90",
+    env = dict(CREDS, KALSHI_ENV="DEMO", STRATEGY_PRICE_MIN="50", STRATEGY_PRICE_MAX="60",
                STRATEGY_BANKROLL_FRACTION="0.1", STRATEGY_LIMIT_BUFFER_CENTS="2",
                STRATEGY_MAX_DRAWDOWN_PCT="10", STRATEGY_MAX_EXPOSURE_PCT="40",
                SCHEDULE_FILE="s.json", PORTFOLIO_FILE="p.json", HIGH_WATER_FILE="h.json",
@@ -51,7 +51,7 @@ def test_every_variable_is_read():
                CONTROL_FIRST_READ_TIMEOUT_SECONDS="4")
     s = load_settings(env)
     assert s.KALSHI_ENV == "demo" and s.BASE_URL == BASE_URLS["demo"]
-    assert (s.FAVORITE_PRICE_MIN, s.FAVORITE_PRICE_MAX, s.LIMIT_PRICE_BUFFER_CENTS) == (70, 90, 2)
+    assert (s.FAVORITE_PRICE_MIN, s.FAVORITE_PRICE_MAX, s.LIMIT_PRICE_BUFFER_CENTS) == (50, 60, 2)
     assert (s.BANKROLL_FRACTION, s.MAX_DRAWDOWN_PCT, s.MAX_EXPOSURE_PCT) == (0.1, 10.0, 40.0)
     assert (s.SCHEDULE_FILE, s.PORTFOLIO_FILE, s.HIGH_WATER_FILE) == ("s.json", "p.json", "h.json")
     assert (s.KILL_SWITCH_FILE, s.LEDGER_FILE) == ("/tmp/STOP", "/data/l.sqlite")

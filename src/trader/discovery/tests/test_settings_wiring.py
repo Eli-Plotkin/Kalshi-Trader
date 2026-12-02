@@ -33,8 +33,8 @@ def test_default_sport_is_read_when_the_command_line_is_parsed(script, monkeypat
 @pytest.mark.parametrize("script", SCRIPTS, ids=lambda m: m.__name__)
 def test_flags_override_the_settings(script, monkeypatch):
     monkeypatch.setenv("STRATEGY_PRICE_MIN", "61")
-    args = script._parse_args(["--low", "70", "--high", "80"])
-    assert (args.low, args.high) == (70, 80)
+    args = script._parse_args(["--low", "50", "--high", "60"])
+    assert (args.low, args.high) == (50, 60)
 
 
 @pytest.mark.parametrize("script", SCRIPTS, ids=lambda m: m.__name__)

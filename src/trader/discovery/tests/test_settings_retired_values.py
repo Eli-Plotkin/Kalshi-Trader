@@ -13,7 +13,7 @@ def test_values_are_the_retired_strategy_config_band_and_sport():
     cases = [
         ({}, (50, 99, "NBA")),
         ({"STRATEGY_PRICE_MIN": "", "STRATEGY_PRICE_MAX": ""}, (50, 99, "NBA")),
-        ({"STRATEGY_PRICE_MIN": "70", "STRATEGY_PRICE_MAX": "90", "STRATEGY_SPORT": "NHL"}, (70, 90, "NHL")),
+        ({"STRATEGY_PRICE_MIN": "50", "STRATEGY_PRICE_MAX": "60", "STRATEGY_SPORT": "NHL"}, (50, 60, "NHL")),
     ]
     for env, expected in cases:
         s = load_settings(env)
