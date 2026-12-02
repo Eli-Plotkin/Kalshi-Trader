@@ -259,7 +259,8 @@ def test_F7_a_young_order_still_waiting_is_not_an_alarm(env, led):  # noqa: F811
 def test_F9_retry_after_is_capped_so_a_request_cannot_stall_the_trade_lock(tmp_path):
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import rsa
-    from kalshi.client import KalshiClient, MAX_RETRY_AFTER_SECONDS
+    from trader.kalshi.session import MAX_RETRY_AFTER_SECONDS
+    from trader.kalshi.trade import KalshiClient
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     pem = tmp_path / "k.pem"
     pem.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.TraditionalOpenSSL,

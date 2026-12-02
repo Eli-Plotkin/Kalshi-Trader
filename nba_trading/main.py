@@ -28,7 +28,7 @@ from apscheduler.events import EVENT_JOB_ERROR, EVENT_JOB_MISSED
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
 
-from kalshi.client import KalshiClient
+from trader.kalshi.trade import KalshiClient
 from nba_trading import config, strategy, nba_scheduler
 from nba_trading import alerts
 from nba_trading import control

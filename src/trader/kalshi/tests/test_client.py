@@ -1,4 +1,4 @@
-"""Direct unit tests for kalshi.client.KalshiClient.
+"""Direct unit tests for trader.kalshi.trade.KalshiClient.
 
 This is the only module in the repo that signs and sends live orders to
 Kalshi, so these tests focus on:
@@ -23,7 +23,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding as asym_padding
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from kalshi.client import KalshiClient
+from trader.kalshi.trade import KalshiClient
 
 
 # ----------------------------------------------------------------------------
@@ -121,7 +121,7 @@ class TestSignRequest:
         assert headers["Content-Type"] == "application/json"
 
     def test_timestamp_is_milliseconds_int_string(self, client, monkeypatch):
-        monkeypatch.setattr("kalshi.client.time.time", lambda: 1700000000.123456)
+        monkeypatch.setattr("trader.kalshi.session.time.time", lambda: 1700000000.123456)
         headers = client._sign_request("GET", "/markets")
         assert headers["KALSHI-ACCESS-TIMESTAMP"] == "1700000000123"
 
@@ -517,34 +517,34 @@ class TestClockSkew:
     DATE = "Thu, 01 Jan 2026 12:00:00 GMT"
 
     def test_in_sync(self):
-        from kalshi.client import estimate_clock_skew
+        from trader.kalshi.session import estimate_clock_skew
         skew = estimate_clock_skew(self._session(self.DATE), "http://x/exchange/status",
                                    now=lambda: self.SERVER + 0.5)
         assert skew == pytest.approx(0.0, abs=1e-6)
 
     def test_local_clock_ahead_is_positive(self):
-        from kalshi.client import estimate_clock_skew
+        from trader.kalshi.session import estimate_clock_skew
         skew = estimate_clock_skew(self._session(self.DATE), "http://x", now=lambda: self.SERVER + 10.5)
         assert skew == pytest.approx(10.0)
 
     def test_local_clock_behind_is_negative(self):
-        from kalshi.client import estimate_clock_skew
+        from trader.kalshi.session import estimate_clock_skew
         skew = estimate_clock_skew(self._session(self.DATE), "http://x", now=lambda: self.SERVER - 59.5)
         assert skew == pytest.approx(-60.0)
 
     def test_uses_round_trip_midpoint(self):
-        from kalshi.client import estimate_clock_skew
+        from trader.kalshi.session import estimate_clock_skew
         times = iter([self.SERVER - 1.0, self.SERVER + 2.0])    # 3s round trip, midpoint +0.5
         skew = estimate_clock_skew(self._session(self.DATE), "http://x", now=lambda: next(times))
         assert skew == pytest.approx(0.0)
 
     def test_missing_date_header_raises(self):
-        from kalshi.client import estimate_clock_skew
+        from trader.kalshi.session import estimate_clock_skew
         with pytest.raises(ValueError):
             estimate_clock_skew(self._session(None), "http://x")
 
     def test_network_error_propagates(self):
-        from kalshi.client import estimate_clock_skew
+        from trader.kalshi.session import estimate_clock_skew
 
         class Boom:
             def get(self, *a, **k):
@@ -585,7 +585,7 @@ class TestClockSkewSlowRoundTrip:
         return Session(), (lambda: state["t"]), state
 
     def test_slow_round_trip_is_rejected_not_reported(self):
-        from kalshi.client import estimate_clock_skew
+        from trader.kalshi.session import estimate_clock_skew
         # In sync at the start, but every request takes 61s (machine asleep / stalled).
         session, clock, state = self._session_and_clock([61, 61, 61], start=self.SERVER + 0.5)
         with pytest.raises(ValueError, match="unreliable"):
@@ -593,7 +593,7 @@ class TestClockSkewSlowRoundTrip:
         assert state["calls"] == 3                      # tried the full sample budget first
 
     def test_a_fast_sample_after_a_slow_one_is_used(self):
-        from kalshi.client import estimate_clock_skew
+        from trader.kalshi.session import estimate_clock_skew
         # First sample straddles a sleep (61s), second is a normal 0.2s round trip.
         session, clock, state = self._session_and_clock([61, 0.2], start=self.SERVER + 0.5)
         skew = estimate_clock_skew(session, "http://x", now=clock)
@@ -602,7 +602,7 @@ class TestClockSkewSlowRoundTrip:
         assert skew == pytest.approx(0.5 + 61 + 0.2 - 0.1 - 0.5)
 
     def test_normal_round_trip_takes_one_sample(self):
-        from kalshi.client import estimate_clock_skew
+        from trader.kalshi.session import estimate_clock_skew
         session, clock, state = self._session_and_clock([0.3], start=self.SERVER + 0.5)
         estimate_clock_skew(session, "http://x", now=clock)
         assert state["calls"] == 1

@@ -201,7 +201,7 @@ def main(argv=None):
     parser.add_argument("--place-test-order", action="store_true")
     args = parser.parse_args(argv)
 
-    from kalshi.client import KalshiClient
+    from trader.kalshi.trade import KalshiClient
     from kalshi.config import API_KEY_ID, BASE_URL, KALSHI_ENV, PRIVATE_KEY_PATH
 
     print(f"Kalshi env: {KALSHI_ENV} ({BASE_URL})")

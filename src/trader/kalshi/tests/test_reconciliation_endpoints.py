@@ -10,8 +10,9 @@ import requests
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from kalshi import client as kc
-from kalshi.client import KalshiClient, _cents_from_dollars, _count
+from trader.kalshi import session as kc
+from trader.kalshi.convert import _cents_from_dollars, _count
+from trader.kalshi.trade import KalshiClient
 
 BASE = "https://api.elections.kalshi.com/trade-api/v2"
 
