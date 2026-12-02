@@ -17,7 +17,7 @@ side (bot, replicator, bucket) is in [deployment.md](deployment.md).
 
 | File | Purpose |
 |---|---|
-| `Dockerfile.frontend` | python:3.13-slim, non-root (uid 10001), installs **only** `requirements-frontend.txt`, copies only `nba_trading/`, `strategy_config.py`, `src/` (without tests), `.streamlit/`. `DASHBOARD_MODE=remote` by default. HEALTHCHECK on `/_stcore/health`. |
+| `Dockerfile.frontend` | python:3.13-slim, non-root (uid 10001), installs **only** `requirements-frontend.txt`, copies only `src/trader/__init__.py`, `src/trader/core`, `src/trader/ledger`, `src/trader/dashboard` (without tests) and `.streamlit/`; `PYTHONPATH=/app/src`. `DASHBOARD_MODE=remote` by default. HEALTHCHECK on `/_stcore/health`. |
 | `requirements-frontend.txt` | streamlit, pandas, boto3, python-dotenv. Nothing that can trade. |
 | `.streamlit/config.toml` | headless, no usage stats, XSRF protection on, minimal toolbar (no Deploy button), no stack traces in the UI. It does not set the bind address, so a local `streamlit run` stays on localhost. |
 
@@ -254,7 +254,7 @@ No cloud needed. `REPLICATION_LOCAL_DIR` makes both sides use a directory as the
    `/tmp/fake-bucket/kalshi-bot/control/pause.json` (or wherever the store puts it).
    Unset `DASHBOARD_PASSWORD` to see the refusal message.
 
-The automated tests (`nba_trading/tests/test_dashboard_remote.py`, `test_freshness.py`) cover the same paths with fakes.
+The automated tests (`src/trader/dashboard/tests/test_remote.py`, `test_freshness.py`, and `tests/integration/test_dashboard.py`) cover the same paths with fakes.
 
 ## 9. Not verified here
 

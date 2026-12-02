@@ -78,7 +78,7 @@ list_settlements(min_ts=None) -> list[dict]
 `get_order_by_client_id` implements the lookup with whatever the real API supports (a
 `client_order_id` filter if one exists, otherwise list orders for `ticker` across statuses and match
 locally, following pagination, and also checking archived/historical orders if the API has such an
-endpoint). It must never place or cancel anything. `kalshi/preflight.py` gains READ-ONLY checks for
+endpoint). It must never place or cancel anything. `trader.engine.preflight` (formerly `kalshi/preflight.py`) gains READ-ONLY checks for
 each new endpoint (200 + shape sanity; an empty list is a pass).
 
 ## 5. Ledger contract (`trader.ledger.write.Ledger`)

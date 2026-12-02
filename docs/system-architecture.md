@@ -1,9 +1,9 @@
 # System architecture: Kalshi NBA favorite bot
 
 Audience: an engineer joining the project. Scope: the deployed trading system
-(`src/trader/`, the dashboard in `nba_trading/`, Docker/Litestream/CI tooling).
+(`src/trader/`: the bot in `trader.engine`, the dashboard in `trader.dashboard`; Docker/Litestream/CI tooling).
 Companion docs: [`deployment.md`](deployment.md) (operator runbook), [`architecture.md`](architecture.md)
-(older, package-by-package; its `nba_trading` section is stale, see section 8.3).
+(older, package-by-package; its bot section now names the `trader.engine` paths, see section 8.3).
 
 Basis: git HEAD `73d29b3` plus the uncommitted working tree as read on 2026-10-28. Another engineer is
 editing code concurrently, so this document cites files and function/table names, never line numbers.
@@ -14,7 +14,7 @@ If something here disagrees with the code, the code wins; please fix this file.
 | Tag | Meaning |
 |---|---|
 | **[V]** | Verified by reading the code. |
-| **[V/T]** | Verified in code and covered by a unit test in `nba_trading/tests/`, `kalshi/tests/` or `src/trader/*/tests/`. |
+| **[V/T]** | Verified in code and covered by a test in `src/trader/*/tests/` or `tests/integration/`. (Entries dated before the 2026-12 restructure cite the old `nba_trading/` and `kalshi/` paths; the code now lives in `src/trader/`.) |
 | **[D]** | Designed but never built or run: Dockerfile, `docker-compose.yml`, `deploy/litestream.yml`, `deploy/entrypoint-bot.sh`, `.github/workflows/ci.yml`. (`.github/` is untracked in git, so CI has never executed on GitHub.) |
 | **[A]** | Assumed: depends on external behavior (Kalshi, Litestream, Docker, object storage) that this repo does not test. |
 

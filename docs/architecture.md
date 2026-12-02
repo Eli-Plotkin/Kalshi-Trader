@@ -3,15 +3,16 @@
 *Last updated: 2026-12-01*
 
 The repo is sports-only: it hunts for statistically profitable trades in Kalshi sports
-markets. `nba_trading/` runs the pre-game favorite-price-band strategy. It is the only package
+markets. `src/trader/engine/` runs the pre-game favorite-price-band strategy. It is the only package
 that places real orders and the one being prepared for live trading in the cloud (dry run so
 far, no real order yet). `src/trader/discovery/` holds the research scripts and validation tools.
 Retired experiments live in [`archive/`](../archive/README.md). See the root
 [`README.md`](../README.md) for the package inventory and status; this document goes one level
 deeper on how the code is put together.
 
-This document describes the code as it is today. The target layout and its rules are in
-[`repo-structure.md`](repo-structure.md); this document is retired when that migration is done.
+The layout and its rules are in [`repo-structure.md`](repo-structure.md). The code now follows
+that layout (phase 1 of the migration, see [`migration-log.md`](migration-log.md)); the paths
+below are the new ones. Whether this document is kept or retired is still to be decided.
 
 ---
 
@@ -139,11 +140,14 @@ python -m sportsbook_sourced.cli scan --live --league nfl
 
 For the detailed, dated fix log behind these claims (what's verified vs.
 assumed, in-flight work, and the reasoning behind specific threshold
-decisions), see [`sportsbook_sourced/CLAUDE.md`](../sportsbook_sourced/CLAUDE.md).
+decisions), see the package's own notes in [`archive/sportsbook_sourced/`](../archive/sportsbook_sourced/).
 
 ---
 
-## Part 2 — `nba_trading/`: NBA price-band bot
+## Part 2 — `src/trader/engine/`: NBA price-band bot
+
+The bot is `trader.engine`; the favorite logic it calls is `trader.strategies.favorite_band`, the
+exchange client `trader.kalshi`, the record `trader.ledger`, and the shared fee math `trader.core`.
 
 ### Status
 
@@ -170,12 +174,12 @@ price implied.
 ### Data flow
 
 ```text
-Kalshi open NBA markets (client.fetch_nba_markets)
+Kalshi open NBA markets (trader.kalshi.read: KalshiReader.fetch_nba_markets)
   -> games and tip-off times: expected_expiration_time - 3h, per game
      (nba_scheduler.games_from_kalshi_markets; no outside schedule source)
   -> one APScheduler job per game at T-15 minutes; the day is re-planned by a
      00:05 UTC cron job (a wall-clock job, not a sleep, so a sleeping machine catches up)
-At T-15 (main.pre_game_job; games that tip off together are evaluated one at a time):
+At T-15 (cycle.pre_game_job; games that tip off together are evaluated one at a time):
   kill-switch file -> balance
   -> [live] one Kalshi positions fetch: clear settled lots, and adopt positions the bot did not
      know about (attributing one to its unresolved order, via a Kalshi lookup, when there is one)
@@ -207,8 +211,8 @@ a missed trade is preferred to a double buy.
 - **Kill switch**: the `STOP_TRADING` file stops new orders at the next game evaluation (and is
   re-checked right before an order is sent); resting orders are not cancelled (they expire at
   tip-off). A dashboard on another host can only *request* a pause (`control/pause.json`); the bot
-  **latches** it into the local file, so nothing remote can undo it and only `control resume` on
-  the server clears it. In live mode the bot refuses to trade until it has read that channel once.
+  **latches** it into the local file, so nothing remote can undo it and only
+  `python -m trader.engine.admin resume` on the server clears it. In live mode the bot refuses to trade until it has read that channel once.
 - **Live gate**: `--live` requires typing `LIVE` (or `BOT_LIVE_CONFIRM=LIVE` when headless).
 - **Single instance**: an OS file lock stops two bots running against one database.
 - **Clock check** at startup (request signatures are timestamped); live mode refuses to start
