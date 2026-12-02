@@ -4,7 +4,7 @@ fraction of EQUITY (cash plus capital at risk), capped by cash and an exposure c
 
 All strategy parameters (band edges, sizing, drawdown limits) come from the `STRATEGY_*`
 variables in `.env`, read once at startup by `trader.engine.settings`. The repo's defaults are
-deliberately neutral placeholders — use `misprice_discovery/` tools to research your own band
+deliberately neutral placeholders — use the `trader.discovery` tools to research your own band
 before configuring. Any band is a hypothesis to test, not a proven edge.
 
 This module starts the bot and runs its loop. The rest is split by job: `planner` (the daily

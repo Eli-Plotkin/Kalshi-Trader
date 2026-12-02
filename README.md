@@ -21,7 +21,7 @@ are the current code.
 | `kalshi/` | The old credentials module (`config`). Nothing runs it: the bot reads its credentials through `trader.engine.settings`; only the settings parity test still compares against it. | none |
 | `src/trader/dashboard/` | The read-only Streamlit dashboard (`app`): local mode reads the ledger file, remote mode syncs the replica from a bucket (`remote`, with the stores built from the environment in `stores`) behind a password (`auth`). Its only controls are the local kill-switch toggle and the remote pause request. Settings read per run (`settings`). Imports only `trader.core` and `trader.ledger`. | `streamlit run src/trader/dashboard/app.py` (with `src` on `PYTHONPATH`) |
 | `nba_trading/` | The old settings module (`config`). Nothing runs it; only the settings parity tests still compare against it. | none |
-| `misprice_discovery/` | Sports research: dataset builders, in-game price data, and validation tools (walk-forward, null models, friction). | module-specific scripts |
+| `src/trader/discovery/` | Sports research: dataset builders (NBA schedules fetched once, in `nba_schedule`), in-game price data, and validation tools (walk-forward, null models, friction). Default band and sport read per run (`settings`). Figures are written next to the code. | `python -m trader.discovery.<script>`, e.g. `python -m trader.discovery.edge_validation` |
 | `archive/` | Retired experiments (LLM trader, non-sports research, sportsbook-odds scanner), untested, kept for reuse. See [`archive/README.md`](archive/README.md). | none |
 
 ## Quick Start

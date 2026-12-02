@@ -2,8 +2,8 @@
 
 This module centralizes every knob that defines the trading strategy:
 which price band to target, how aggressively to size, what circuit breakers
-apply. Both `nba_trading/` and `misprice_discovery/` read from it so the
-analysis tools and the live bot stay in sync.
+apply. `nba_trading/config.py` reads from it; the bot, the dashboard and the research
+tools (`trader.discovery`) now read the same variables through their own settings loaders.
 
 The defaults here are intentionally **neutral / placeholder values**, not the values
 from any specific researched edge. Set the env vars below in your `.env` file to
@@ -17,7 +17,7 @@ Env vars (all optional, all have defaults):
   STRATEGY_MAX_DRAWDOWN_PCT     0..100 — circuit-breaker threshold
   STRATEGY_MAX_EXPOSURE_PCT     0..100 — cap on total open cost as % of equity
 
-Use `misprice_discovery/edge_validation.py` and friends to figure out which
+Use `python -m trader.discovery.edge_validation` and friends to figure out which
 band makes sense for your dataset — the defaults here are placeholders.
 """
 

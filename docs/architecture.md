@@ -5,7 +5,7 @@
 The repo is sports-only: it hunts for statistically profitable trades in Kalshi sports
 markets. `nba_trading/` runs the pre-game favorite-price-band strategy. It is the only package
 that places real orders and the one being prepared for live trading in the cloud (dry run so
-far, no real order yet). `misprice_discovery/` holds the research scripts and validation tools.
+far, no real order yet). `src/trader/discovery/` holds the research scripts and validation tools.
 Retired experiments live in [`archive/`](../archive/README.md). See the root
 [`README.md`](../README.md) for the package inventory and status; this document goes one level
 deeper on how the code is put together.
@@ -163,7 +163,7 @@ most public information, but the very heavy favorites may be priced a little too
 low. The bot buys the favorite (the team with the higher implied ask) only when
 that ask falls inside a configurable band (`STRATEGY_PRICE_MIN`/`STRATEGY_PRICE_MAX`;
 the repo ships neutral placeholders) — no sportsbook odds are consulted. Any band is a
-hypothesis to test, not a proven edge: `misprice_discovery/edge_validation.py` backtests a
+hypothesis to test, not a proven edge: `python -m trader.discovery.edge_validation` backtests a
 band you choose, and the dashboard compares live results with the win rate the entry
 price implied.
 
