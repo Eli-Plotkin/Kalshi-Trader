@@ -108,9 +108,14 @@ def _lenient_float(env: Mapping[str, str], name: str, default: float) -> float:
         return float(default)
 
 
-def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
+def load_settings(environ: Mapping[str, str] | None = None, *,
+                  require_credentials: bool = True) -> Settings:
     """Read and validate every setting. With no argument, loads `.env` and reads `os.environ`;
-    pass a mapping to read that instead (tests). Raises ValueError on an invalid value."""
+    pass a mapping to read that instead (tests). Raises ValueError on an invalid value.
+
+    `require_credentials=False` is for the command-line tools that never talk to Kalshi (the
+    replication publisher, the admin pause commands): missing Kalshi credentials are then left
+    empty instead of raising, since those tools never needed them."""
     if environ is None:
         load_dotenv()
         environ = os.environ
@@ -121,14 +126,14 @@ def load_settings(environ: Mapping[str, str] | None = None) -> Settings:
         raise ValueError(f"KALSHI_ENV must be one of {sorted(BASE_URLS)}, got {kalshi_env!r}")
     api_key_id = env.get("API_KEY_ID")
     private_key_path = env.get("PRIVATE_KEY_PATH")
-    if not api_key_id or not private_key_path:
+    if require_credentials and (not api_key_id or not private_key_path):
         raise ValueError("CRITICAL ERROR: API Key or Key Path missing from .env file.")
 
     return Settings(
         KALSHI_ENV=kalshi_env,
         BASE_URL=BASE_URLS[kalshi_env],
-        API_KEY_ID=api_key_id,
-        PRIVATE_KEY_PATH=private_key_path,
+        API_KEY_ID=api_key_id or "",
+        PRIVATE_KEY_PATH=private_key_path or "",
         FAVORITE_PRICE_MIN=_strict_int(env, "STRATEGY_PRICE_MIN", 50),
         FAVORITE_PRICE_MAX=_strict_int(env, "STRATEGY_PRICE_MAX", 99),
         BANKROLL_FRACTION=_strict_float(env, "STRATEGY_BANKROLL_FRACTION", 0.05),

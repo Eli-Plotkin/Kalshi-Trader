@@ -74,6 +74,15 @@ def test_missing_credentials_raise(missing):
         load_settings(env)
 
 
+def test_tools_that_never_trade_can_load_without_credentials():
+    s = load_settings({"KILL_SWITCH_FILE": "/tmp/STOP"}, require_credentials=False)
+    assert (s.API_KEY_ID, s.PRIVATE_KEY_PATH) == ("", "")
+    assert s.KILL_SWITCH_FILE == "/tmp/STOP" and s.ALERT_MIN_LEVEL == "ERROR"
+    assert load_settings(dict(CREDS), require_credentials=False).API_KEY_ID == "key-id"
+    with pytest.raises(ValueError, match="KALSHI_ENV must be one of"):
+        load_settings({"KALSHI_ENV": "staging"}, require_credentials=False)
+
+
 def test_unknown_kalshi_env_raises():
     with pytest.raises(ValueError, match="KALSHI_ENV must be one of"):
         load_settings(dict(CREDS, KALSHI_ENV="staging"))
