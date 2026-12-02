@@ -35,10 +35,19 @@ def connect_ro(path):
 PAPER_COLUMNS = ["decision_id", "ts", "ticker", "entry_cents", "result", "fee_cents", "pnl_cents"]
 
 
+def read_table(conn, table):
+    """Every row of a ledger table: (column names, rows as tuples)."""
+    cur = conn.execute(f"SELECT * FROM {table}")
+    return [d[0] for d in cur.description], cur.fetchall()
+
+
 def _read_table(conn, table):
-    """Read a ledger table; a ledger written by an older bot may lack paper_trades."""
+    """Read a ledger table; a ledger written by an older bot may lack paper_trades.
+
+    The frame is built exactly as pandas.read_sql_query builds it (same dtypes)."""
     try:
-        return pd.read_sql_query(f"SELECT * FROM {table}", conn)
+        columns, rows = read_table(conn, table)
+        return pd.DataFrame.from_records(rows, columns=columns, coerce_float=True)
     except Exception:
         if table == "paper_trades":
             return pd.DataFrame(columns=PAPER_COLUMNS)

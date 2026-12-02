@@ -147,7 +147,7 @@ def render():
         finally:
             conn.close()
     except (sqlite3.Error, pd.errors.DatabaseError) as exc:
-        # pandas wraps sqlite errors raised while reading a table in DatabaseError
+        # sqlite errors raised while reading a table (pd.errors.DatabaseError kept for safety)
         if not REMOTE:
             raise
         st.error(f"The synced ledger could not be read yet ({type(exc).__name__}). Retrying shortly.")
