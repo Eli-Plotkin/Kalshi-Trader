@@ -12,10 +12,10 @@ import argparse
 import os
 import sys
 
-from nba_trading import config
 from trader.ledger.control import (
     ACK_KEY, KEY, _now_iso, _one_line, clear_ack, clear_pause, read_ack, read_state, request_pause,
     write_latch_file)
+from trader.engine.settings import load_settings
 
 
 # ------------------------------------------------------------------ store from env
@@ -38,12 +38,12 @@ def build_store():
 
 # ------------------------------------------------------------------ CLI
 
-def _local_state() -> str:
-    return "PRESENT (paused)" if os.path.exists(config.KILL_SWITCH_FILE) else "absent"
+def _local_state(kill_switch) -> str:
+    return "PRESENT (paused)" if os.path.exists(kill_switch) else "absent"
 
 
-def _cmd_status(store, out) -> int:
-    print(f"local latch {config.KILL_SWITCH_FILE}: {_local_state()}", file=out)
+def _cmd_status(store, out, kill_switch) -> int:
+    print(f"local latch {kill_switch}: {_local_state(kill_switch)}", file=out)
     if store is None:
         print("remote pause: not configured (CONTROL_* / REPLICATION_* bucket unset); "
               "local file only", file=out)
@@ -76,13 +76,13 @@ def _cmd_status(store, out) -> int:
     return rc
 
 
-def _cmd_pause(store, reason, out) -> int:
-    write_latch_file(config.KILL_SWITCH_FILE, {"by": "cli", "requested_at": _now_iso(), "reason": reason},
+def _cmd_pause(store, reason, out, kill_switch) -> int:
+    write_latch_file(kill_switch, {"by": "cli", "requested_at": _now_iso(), "reason": reason},
                      source="manual pause")
-    if not os.path.exists(config.KILL_SWITCH_FILE):
-        print(f"could NOT create the local kill switch {config.KILL_SWITCH_FILE}", file=out)
+    if not os.path.exists(kill_switch):
+        print(f"could NOT create the local kill switch {kill_switch}", file=out)
         return 1
-    print(f"local kill switch in place: {config.KILL_SWITCH_FILE}", file=out)
+    print(f"local kill switch in place: {kill_switch}", file=out)
     if store is None:
         print("remote pause: not configured; local file only", file=out)
         return 0
@@ -95,14 +95,14 @@ def _cmd_pause(store, reason, out) -> int:
     return 0
 
 
-def _cmd_resume(store, out) -> int:
+def _cmd_resume(store, out, kill_switch) -> int:
     """Clear the REMOTE key first (and the ack); remove the local file ONLY if that succeeded."""
     if store is not None:
         try:
             clear_pause(store)
         except Exception as e:
             print(f"remote pause NOT cleared ({type(e).__name__}: {e}); the local latch "
-                  f"{config.KILL_SWITCH_FILE} is left in place and the bot stays paused", file=out)
+                  f"{kill_switch} is left in place and the bot stays paused", file=out)
             return 1
         print("remote pause cleared", file=out)
         try:
@@ -110,12 +110,12 @@ def _cmd_resume(store, out) -> int:
         except Exception as e:
             print(f"warning: could not delete {ACK_KEY} ({type(e).__name__}: {e}); harmless but stale", file=out)
     try:
-        os.remove(config.KILL_SWITCH_FILE)
-        print(f"local kill switch removed: {config.KILL_SWITCH_FILE}", file=out)
+        os.remove(kill_switch)
+        print(f"local kill switch removed: {kill_switch}", file=out)
     except FileNotFoundError:
         print("local kill switch was not present", file=out)
     except OSError as e:
-        print(f"could NOT remove {config.KILL_SWITCH_FILE} ({type(e).__name__}: {e}); the bot stays paused", file=out)
+        print(f"could NOT remove {kill_switch} ({type(e).__name__}: {e}); the bot stays paused", file=out)
         return 1
     if store is None:
         print("remote pause: not configured; local file only", file=out)
@@ -134,6 +134,7 @@ def main(argv=None, out=None) -> int:
     p.add_argument("--reason", default="")
     sub.add_parser("resume", help="clear the remote flag, then remove the local kill switch (admin)")
     args = parser.parse_args(argv)
+    kill_switch = load_settings(require_credentials=False).KILL_SWITCH_FILE
     try:
         store = build_store()
     except Exception as e:
@@ -143,14 +144,14 @@ def main(argv=None, out=None) -> int:
             print("refusing to resume: the remote flag could not be cleared", file=out)
             return 2
         if args.cmd == "pause":               # pausing locally is still right; report the failure
-            rc = _cmd_pause(None, args.reason, out)
+            rc = _cmd_pause(None, args.reason, out, kill_switch)
             print("remote pause NOT written (store unavailable)", file=out)
             return rc or 1
     if args.cmd == "status":
-        return _cmd_status(store, out)
+        return _cmd_status(store, out, kill_switch)
     if args.cmd == "pause":
-        return _cmd_pause(store, args.reason, out)
-    return _cmd_resume(store, out)
+        return _cmd_pause(store, args.reason, out, kill_switch)
+    return _cmd_resume(store, out, kill_switch)
 
 
 if __name__ == "__main__":

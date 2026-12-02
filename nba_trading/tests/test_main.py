@@ -12,7 +12,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from nba_trading import config, main
+from nba_trading import main
+from nba_trading.tests.fakes import use_settings
 from trader.engine.portfolio import HighWaterMark, Portfolio
 from nba_trading.tests.fakes import KalshiReadsMixin, order_dict
 
@@ -62,13 +63,13 @@ class FakeScheduler:
 
 @pytest.fixture()
 def env(tmp_path, monkeypatch):
-    monkeypatch.setattr(config, "FAVORITE_PRICE_MIN", 50)
-    monkeypatch.setattr(config, "FAVORITE_PRICE_MAX", 90)
-    monkeypatch.setattr(config, "BANKROLL_FRACTION", 0.05)
-    monkeypatch.setattr(config, "LIMIT_PRICE_BUFFER_CENTS", 1)
-    monkeypatch.setattr(config, "MAX_DRAWDOWN_PCT", 50)
-    monkeypatch.setattr(config, "MAX_EXPOSURE_PCT", 30)
-    monkeypatch.setattr(config, "KILL_SWITCH_FILE", str(tmp_path / "STOP_TRADING"))
+    use_settings(monkeypatch, FAVORITE_PRICE_MIN=50)
+    use_settings(monkeypatch, FAVORITE_PRICE_MAX=90)
+    use_settings(monkeypatch, BANKROLL_FRACTION=0.05)
+    use_settings(monkeypatch, LIMIT_PRICE_BUFFER_CENTS=1)
+    use_settings(monkeypatch, MAX_DRAWDOWN_PCT=50)
+    use_settings(monkeypatch, MAX_EXPOSURE_PCT=30)
+    use_settings(monkeypatch, KILL_SWITCH_FILE=str(tmp_path / "STOP_TRADING"))
     fired = []
     monkeypatch.setattr(main, "mark_game_fired", fired.append)
     tip = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
@@ -174,8 +175,8 @@ def test_kill_switch_blocks_live_order(env, tmp_path):
 
 
 def test_exposure_cap_reduces_order_size(env, monkeypatch):
-    monkeypatch.setattr(config, "BANKROLL_FRACTION", 0.20)
-    monkeypatch.setattr(config, "MAX_EXPOSURE_PCT", 10)
+    use_settings(monkeypatch, BANKROLL_FRACTION=0.20)
+    use_settings(monkeypatch, MAX_EXPOSURE_PCT=10)
     client = FakeClient()
     _run(env, client, dry_run=False)
     # equity $1000, cap 10% = $100; limit 71c -> 140 shares, not the 281 that 20% sizing wants
@@ -193,7 +194,7 @@ def test_no_order_when_exposure_already_at_cap(env):
 def test_open_positions_do_not_trip_circuit_breaker(env, monkeypatch):
     # Peak $1000. Cash falls to $900 because $100 is sitting in an open position:
     # equity is still $1000, so this must NOT look like a 10% drawdown.
-    monkeypatch.setattr(config, "MAX_DRAWDOWN_PCT", 5)
+    use_settings(monkeypatch, MAX_DRAWDOWN_PCT=5)
     env["high_water"].update(100_000, False)
     env["portfolio"].add_position("KXNBA-G0-NYK", 50, 200)    # $100 cost
     env["portfolio"].reconcile({"KXNBA-G0-NYK": 200})
@@ -204,7 +205,7 @@ def test_open_positions_do_not_trip_circuit_breaker(env, monkeypatch):
 
 
 def test_real_loss_trips_circuit_breaker(env, monkeypatch):
-    monkeypatch.setattr(config, "MAX_DRAWDOWN_PCT", 5)
+    use_settings(monkeypatch, MAX_DRAWDOWN_PCT=5)
     env["high_water"].update(100_000, False)
     client = FakeClient()
     client.get_balance = lambda: 80_000        # genuinely down 20%
@@ -307,7 +308,7 @@ def test_location_attestation_failure_is_recorded_and_not_retried(env, caplog):
 
 
 def _setup(monkeypatch, tmp_path, games, now=None):
-    monkeypatch.setattr(config, "SCHEDULE_FILE", str(tmp_path / "sched.json"))
+    use_settings(monkeypatch, SCHEDULE_FILE=str(tmp_path / "sched.json"))
     monkeypatch.setattr(main.nba_scheduler, "get_schedule", lambda client: games)
     saved = {}
     monkeypatch.setattr(main, "save_schedule", lambda sch: saved.update(sch))

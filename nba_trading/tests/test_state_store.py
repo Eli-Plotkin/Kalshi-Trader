@@ -13,7 +13,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from nba_trading import config, main
+from nba_trading import main
+from nba_trading.tests.fakes import use_settings
 from trader.engine.portfolio import HighWaterMark, Portfolio
 from nba_trading.tests.test_main import FakeScheduler
 from trader.ledger.lock import InstanceLock
@@ -174,7 +175,7 @@ def test_pre_game_job_registered_with_misfire_grace_and_coalesce():
     game = {"game_id": "g", "home_team": "BOS", "away_team": "LAL"}
     main._register_job(sched, None, None, None, game, trigger, True)
     kw = sched.jobs[0][1]
-    assert kw["misfire_grace_time"] == config.PRE_GAME_MISFIRE_GRACE_SECONDS >= 300
+    assert kw["misfire_grace_time"] == main.SETTINGS.PRE_GAME_MISFIRE_GRACE_SECONDS >= 300
     assert kw["coalesce"] is True
 
 
@@ -183,7 +184,7 @@ def test_health_job_registered_with_misfire_grace_and_coalesce():
     main._register_health_job(sched, None, None, None)
     kw = sched.jobs[0][1]
     assert kw["id"] == "health" and kw["coalesce"] is True
-    assert kw["misfire_grace_time"] == config.HEALTH_MISFIRE_GRACE_SECONDS > 1
+    assert kw["misfire_grace_time"] == main.SETTINGS.HEALTH_MISFIRE_GRACE_SECONDS > 1
 
 
 def test_schedule_retry_registered_with_misfire_grace(monkeypatch, db):
@@ -193,26 +194,26 @@ def test_schedule_retry_registered_with_misfire_grace(monkeypatch, db):
     main.setup_daily_schedule(None, None, None, sched, True)
     kw = sched.jobs[0][1]
     assert kw["id"] == "schedule-retry" and kw["coalesce"] is True
-    assert kw["misfire_grace_time"] == config.SCHEDULE_RETRY_MISFIRE_GRACE_SECONDS > 1
+    assert kw["misfire_grace_time"] == main.SETTINGS.SCHEDULE_RETRY_MISFIRE_GRACE_SECONDS > 1
 
 
 def test_confirm_fill_job_registered_with_misfire_grace(env_live):
     sched = env_live
     (_, kw), = [j for j in sched.jobs if j[1]["id"].startswith("confirm-")]
-    assert kw["misfire_grace_time"] == config.CONFIRM_FILL_MISFIRE_GRACE_SECONDS > 1
+    assert kw["misfire_grace_time"] == main.SETTINGS.CONFIRM_FILL_MISFIRE_GRACE_SECONDS > 1
     assert kw["coalesce"] is True
 
 
 @pytest.fixture()
 def env_live(tmp_path, monkeypatch):
     from nba_trading.tests.test_main import FakeClient
-    monkeypatch.setattr(config, "FAVORITE_PRICE_MIN", 50)
-    monkeypatch.setattr(config, "FAVORITE_PRICE_MAX", 90)
-    monkeypatch.setattr(config, "BANKROLL_FRACTION", 0.05)
-    monkeypatch.setattr(config, "LIMIT_PRICE_BUFFER_CENTS", 1)
-    monkeypatch.setattr(config, "MAX_DRAWDOWN_PCT", 50)
-    monkeypatch.setattr(config, "MAX_EXPOSURE_PCT", 30)
-    monkeypatch.setattr(config, "KILL_SWITCH_FILE", str(tmp_path / "STOP"))
+    use_settings(monkeypatch, FAVORITE_PRICE_MIN=50)
+    use_settings(monkeypatch, FAVORITE_PRICE_MAX=90)
+    use_settings(monkeypatch, BANKROLL_FRACTION=0.05)
+    use_settings(monkeypatch, LIMIT_PRICE_BUFFER_CENTS=1)
+    use_settings(monkeypatch, MAX_DRAWDOWN_PCT=50)
+    use_settings(monkeypatch, MAX_EXPOSURE_PCT=30)
+    use_settings(monkeypatch, KILL_SWITCH_FILE=str(tmp_path / "STOP"))
     monkeypatch.setattr(main, "mark_game_fired", lambda gid: None)
     tip = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
     game = {"game_id": "g", "home_team": "BOS", "away_team": "LAL", "tip_off_utc": tip}
@@ -223,13 +224,13 @@ def env_live(tmp_path, monkeypatch):
 
 def test_run_bot_refuses_to_start_when_locked_and_never_touches_state(tmp_path, monkeypatch):
     dbp = str(tmp_path / "data" / "l.sqlite")
-    monkeypatch.setattr(config, "LEDGER_FILE", dbp)
+    use_settings(monkeypatch, LEDGER_FILE=dbp)
     monkeypatch.setattr(main, "_configure_logging", lambda: None)
     monkeypatch.setattr(main, "_run_locked", lambda *a, **k: pytest.fail("must not start"))
     holder = InstanceLock(dbp).acquire()
     try:
         with pytest.raises(SystemExit) as ei:
-            main.run_bot(dry_run=True)
+            main.run_bot(dry_run=True, settings=main.SETTINGS)
         assert ei.value.code not in (0, None) and "Refusing to start" in str(ei.value.code)
     finally:
         holder.release()
@@ -237,11 +238,11 @@ def test_run_bot_refuses_to_start_when_locked_and_never_touches_state(tmp_path, 
 
 def test_run_bot_releases_lock_on_exit(tmp_path, monkeypatch):
     dbp = str(tmp_path / "l.sqlite")
-    monkeypatch.setattr(config, "LEDGER_FILE", dbp)
+    use_settings(monkeypatch, LEDGER_FILE=dbp)
     monkeypatch.setattr(main, "_configure_logging", lambda: None)
     calls = []
     monkeypatch.setattr(main, "_run_locked", lambda *a, **k: calls.append(1))
-    main.run_bot(dry_run=True)
+    main.run_bot(dry_run=True, settings=main.SETTINGS)
     assert calls == [1]
     InstanceLock(dbp).acquire().release()        # lock was released
 
@@ -249,7 +250,7 @@ def test_run_bot_releases_lock_on_exit(tmp_path, monkeypatch):
         raise RuntimeError("crash")
     monkeypatch.setattr(main, "_run_locked", boom)
     with pytest.raises(RuntimeError):
-        main.run_bot(dry_run=True)
+        main.run_bot(dry_run=True, settings=main.SETTINGS)
     InstanceLock(dbp).acquire().release()        # released even on error
 
 
@@ -267,8 +268,8 @@ class SkewClient:
 
 
 def test_skew_constants_are_named_and_sane():
-    assert config.CLOCK_SKEW_WARN_SECONDS == 2.0
-    assert config.CLOCK_SKEW_MAX_LIVE_SECONDS == 30.0
+    assert main.SETTINGS.CLOCK_SKEW_WARN_SECONDS == 2.0
+    assert main.SETTINGS.CLOCK_SKEW_MAX_LIVE_SECONDS == 30.0
 
 
 def test_small_skew_is_quiet(caplog):

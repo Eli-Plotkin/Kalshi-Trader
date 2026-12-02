@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from nba_trading import main
+from nba_trading.tests.fakes import use_settings
 from nba_trading.tests.test_main import FakeClient, _run, env  # noqa: F401  (fixtures)
 from trader.ledger.tests.test_ledger import _rows, led  # noqa: F401  (led is a fixture)
 
@@ -16,8 +17,8 @@ def ledger(led, monkeypatch):
 
 
 def test_skip_reasons_are_recorded(env, ledger, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(main.config, "FAVORITE_PRICE_MIN", 80)      # ask 70 -> outside band
-    monkeypatch.setattr(main.config, "FAVORITE_PRICE_MAX", 99)
+    use_settings(monkeypatch, FAVORITE_PRICE_MIN=80)      # ask 70 -> outside band
+    use_settings(monkeypatch, FAVORITE_PRICE_MAX=99)
     _run(env, FakeClient(), dry_run=False)
     rows = _rows(ledger, "decisions")
     assert len(rows) == 1 and rows[0]["action"] == "skip"
@@ -134,7 +135,7 @@ def test_settlement_books_a_confirmed_unfilled_order_as_zero(env, ledger):  # no
 
 
 def test_unfunded_in_band_skip_row_carries_limit_price(env, ledger, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(main.config, "FAVORITE_PRICE_MIN", 60)
+    use_settings(monkeypatch, FAVORITE_PRICE_MIN=60)
     client = FakeClient()
     client.get_balance = lambda: 9
     _run(env, client, dry_run=True)
@@ -143,7 +144,7 @@ def test_unfunded_in_band_skip_row_carries_limit_price(env, ledger, monkeypatch)
 
 
 def test_settle_paper_trades_end_to_end(env, ledger, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(main.config, "FAVORITE_PRICE_MIN", 60)
+    use_settings(monkeypatch, FAVORITE_PRICE_MIN=60)
     client = FakeClient()
     client.get_balance = lambda: 9
     _run(env, client, dry_run=True)

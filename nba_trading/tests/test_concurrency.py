@@ -8,7 +8,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from nba_trading import config, main
+from nba_trading import main
+from nba_trading.tests.fakes import use_settings
 from trader.ledger.write import Ledger
 from trader.engine.portfolio import HighWaterMark, Portfolio
 from nba_trading.tests.fakes import KalshiReadsMixin
@@ -55,13 +56,13 @@ def _games():
 
 @pytest.fixture()
 def world(tmp_path, monkeypatch):
-    monkeypatch.setattr(config, "FAVORITE_PRICE_MIN", 50)
-    monkeypatch.setattr(config, "FAVORITE_PRICE_MAX", 90)
-    monkeypatch.setattr(config, "BANKROLL_FRACTION", 0.20)
-    monkeypatch.setattr(config, "LIMIT_PRICE_BUFFER_CENTS", 1)
-    monkeypatch.setattr(config, "MAX_DRAWDOWN_PCT", 50)
-    monkeypatch.setattr(config, "MAX_EXPOSURE_PCT", 25)
-    monkeypatch.setattr(config, "KILL_SWITCH_FILE", str(tmp_path / "STOP_TRADING"))
+    use_settings(monkeypatch, FAVORITE_PRICE_MIN=50)
+    use_settings(monkeypatch, FAVORITE_PRICE_MAX=90)
+    use_settings(monkeypatch, BANKROLL_FRACTION=0.20)
+    use_settings(monkeypatch, LIMIT_PRICE_BUFFER_CENTS=1)
+    use_settings(monkeypatch, MAX_DRAWDOWN_PCT=50)
+    use_settings(monkeypatch, MAX_EXPOSURE_PCT=25)
+    use_settings(monkeypatch, KILL_SWITCH_FILE=str(tmp_path / "STOP_TRADING"))
     monkeypatch.setattr(main, "mark_game_fired", lambda gid: None)
     led = Ledger(":memory:")
     monkeypatch.setattr(main, "LEDGER", led)
@@ -88,8 +89,8 @@ def test_simultaneous_games_cannot_exceed_the_exposure_cap(world):
     open_cost = world["portfolio"].open_cost_cents()
     equity = 100_000 + open_cost
     assert len(client.order_calls) == 2                      # both still trade (second is sized down)
-    assert open_cost <= config.MAX_EXPOSURE_PCT / 100 * equity + 1, (
-        f"exposure {open_cost / equity:.1%} exceeds the {config.MAX_EXPOSURE_PCT}% cap")
+    assert open_cost <= main.SETTINGS.MAX_EXPOSURE_PCT / 100 * equity + 1, (
+        f"exposure {open_cost / equity:.1%} exceeds the {main.SETTINGS.MAX_EXPOSURE_PCT}% cap")
     sizes = sorted(c["count"] for c in client.order_calls)
     assert sizes[0] < sizes[1]                               # the later game saw the earlier order
 
@@ -103,7 +104,7 @@ def test_without_serialisation_the_same_scenario_breaks_the_cap(world, monkeypat
     client = TwoGameClient()
     _fire_together(world, client, _games())
     open_cost = world["portfolio"].open_cost_cents()
-    assert open_cost > config.MAX_EXPOSURE_PCT / 100 * (100_000 + open_cost)
+    assert open_cost > main.SETTINGS.MAX_EXPOSURE_PCT / 100 * (100_000 + open_cost)
 
 
 def test_second_game_is_not_skipped_just_because_the_first_holds_the_lock(world):
@@ -114,7 +115,7 @@ def test_second_game_is_not_skipped_just_because_the_first_holds_the_lock(world)
 
 
 def test_lock_timeout_is_a_retryable_skip_not_a_trade(world, monkeypatch):
-    monkeypatch.setattr(config, "TRADE_LOCK_TIMEOUT_SECONDS", 0.05)
+    use_settings(monkeypatch, TRADE_LOCK_TIMEOUT_SECONDS=0.05)
     client = TwoGameClient()
     game = _games()[0]
     with main._TRADE_LOCK:                                   # another game "holds" the lock

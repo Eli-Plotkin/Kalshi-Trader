@@ -10,7 +10,8 @@ import os
 
 import pytest
 
-from nba_trading import config, control, main
+from nba_trading import control, main
+from nba_trading.tests.fakes import use_kill_switch, use_settings
 from nba_trading.tests.test_main import FakeClient, FakeScheduler, env  # noqa: F401  (fixtures)
 from trader.ledger.control import ACK_KEY, ControlPoller, KEY, read_pause, request_pause
 from trader.ledger.tests.test_control import FakeStore, _poller_threads
@@ -20,7 +21,7 @@ from trader.ledger.write import Ledger
 @pytest.fixture(autouse=True)
 def _latch_in_tmp(tmp_path, monkeypatch):
     """The poller now WRITES the local kill-switch file: never let a test touch the repo's STOP_TRADING."""
-    monkeypatch.setattr(config, "KILL_SWITCH_FILE", str(tmp_path / "STOP_TRADING"))
+    use_kill_switch(monkeypatch, str(tmp_path / "STOP_TRADING"))
     monkeypatch.setattr(main, "CONTROL_POLLER", None)
     monkeypatch.setattr(main, "CONTROL_BUILD_FAILED", False)
     monkeypatch.setattr(main, "DRY_RUN", True)
@@ -38,7 +39,7 @@ class FakePoller:
 ])
 def test_kill_switch_active_combinations(tmp_path, monkeypatch, local, remote, expected):
     f = tmp_path / "STOP_TRADING"
-    monkeypatch.setattr(config, "KILL_SWITCH_FILE", str(f))
+    use_kill_switch(monkeypatch, str(f))
     if local:
         f.write_text("")
     monkeypatch.setattr(main, "CONTROL_POLLER", FakePoller(remote))
@@ -47,7 +48,7 @@ def test_kill_switch_active_combinations(tmp_path, monkeypatch, local, remote, e
 
 def test_kill_switch_active_without_a_poller(tmp_path, monkeypatch):
     f = tmp_path / "STOP_TRADING"
-    monkeypatch.setattr(config, "KILL_SWITCH_FILE", str(f))
+    use_kill_switch(monkeypatch, str(f))
     monkeypatch.setattr(main, "CONTROL_POLLER", None)
     assert main.kill_switch_active() is False
     f.write_text("")
@@ -117,7 +118,7 @@ def test_start_and_stop_control_poller_with_a_store(monkeypatch):
     request_pause(s, by="dash")
     monkeypatch.setattr(main, "CONTROL_POLLER", None)
     monkeypatch.setattr(control, "build_store", lambda: s)
-    monkeypatch.setattr(config, "CONTROL_POLL_SECONDS", 3600)
+    use_settings(monkeypatch, CONTROL_POLL_SECONDS=3600)
     main._start_control_poller()
     assert isinstance(main.CONTROL_POLLER, ControlPoller) and len(_poller_threads()) == 1
     main._stop_control_poller()
@@ -125,21 +126,21 @@ def test_start_and_stop_control_poller_with_a_store(monkeypatch):
 
 
 def test_config_defaults():
-    assert config.CONTROL_POLL_SECONDS == 30 and config.CONTROL_ALERT_AFTER_SECONDS == 300
+    assert main.SETTINGS.CONTROL_POLL_SECONDS == 30 and main.SETTINGS.CONTROL_ALERT_AFTER_SECONDS == 300
 
 
 def test_frontend_credential_cannot_resume_the_bot_end_to_end():
     """The owner pauses; an attacker holding the frontend credential writes paused:false, deletes the
     key and corrupts it. The bot stays paused through all of it (the latch)."""
     s = FakeStore()
-    p = ControlPoller(s, config.KILL_SWITCH_FILE, interval=999)
+    p = ControlPoller(s, main.SETTINGS.KILL_SWITCH_FILE, interval=999)
     main.CONTROL_POLLER = p
     request_pause(s, by="dashboard", reason="owner sees a problem")
     p.poll_once()
     assert p.remote_paused and main.kill_switch_active()
     s.data[KEY] = json.dumps({"paused": False}).encode()
     p.poll_once()
-    assert main.kill_switch_active() and os.path.exists(config.KILL_SWITCH_FILE)
+    assert main.kill_switch_active() and os.path.exists(main.SETTINGS.KILL_SWITCH_FILE)
     s.data.pop(KEY)
     p.poll_once()
     assert main.kill_switch_active()
@@ -150,7 +151,7 @@ def test_frontend_credential_cannot_resume_the_bot_end_to_end():
     p.poll_once()
     assert main.kill_switch_active() and "too large" in p.last_error
     # and a fresh process (restart) is still paused with the bucket empty or down
-    p2 = ControlPoller(FakeStore(), config.KILL_SWITCH_FILE, interval=999)
+    p2 = ControlPoller(FakeStore(), main.SETTINGS.KILL_SWITCH_FILE, interval=999)
     main.CONTROL_POLLER = p2
     p2.poll_once()
     assert main.kill_switch_active()
@@ -165,7 +166,7 @@ def _cli(argv, store, monkeypatch):
 
 def test_cli_pause_status_resume(tmp_path, monkeypatch):
     f = tmp_path / "STOP_TRADING"
-    monkeypatch.setattr(config, "KILL_SWITCH_FILE", str(f))
+    use_kill_switch(monkeypatch, str(f))
     s = FakeStore()
     rc, out = _cli(["status"], s, monkeypatch)
     assert rc == 0 and "absent" in out and "not paused" in out
@@ -180,7 +181,7 @@ def test_cli_pause_status_resume(tmp_path, monkeypatch):
 
 def test_cli_without_a_store_works_on_the_local_file_and_says_so(tmp_path, monkeypatch):
     f = tmp_path / "STOP_TRADING"
-    monkeypatch.setattr(config, "KILL_SWITCH_FILE", str(f))
+    use_kill_switch(monkeypatch, str(f))
     rc, out = _cli(["pause"], None, monkeypatch)
     assert rc == 0 and f.exists() and "local file only" in out
     rc, out = _cli(["status"], None, monkeypatch)
@@ -191,7 +192,7 @@ def test_cli_without_a_store_works_on_the_local_file_and_says_so(tmp_path, monke
 
 def test_cli_resume_reports_failure_when_remote_clear_fails(tmp_path, monkeypatch):
     f = tmp_path / "STOP_TRADING"
-    monkeypatch.setattr(config, "KILL_SWITCH_FILE", str(f))
+    use_kill_switch(monkeypatch, str(f))
     s = FakeStore()
     request_pause(s, by="dash")
     s.down = True
@@ -202,7 +203,7 @@ def test_cli_resume_reports_failure_when_remote_clear_fails(tmp_path, monkeypatc
 
 def test_cli_pause_with_unbuildable_store_still_pauses_locally(tmp_path, monkeypatch):
     f = tmp_path / "STOP_TRADING"
-    monkeypatch.setattr(config, "KILL_SWITCH_FILE", str(f))
+    use_kill_switch(monkeypatch, str(f))
 
     def boom():
         raise RuntimeError("no creds")
@@ -214,7 +215,7 @@ def test_cli_pause_with_unbuildable_store_still_pauses_locally(tmp_path, monkeyp
 def test_cli_resume_with_unbuildable_store_touches_nothing(tmp_path, monkeypatch):
     f = tmp_path / "STOP_TRADING"
     f.write_text("")
-    monkeypatch.setattr(config, "KILL_SWITCH_FILE", str(f))
+    use_kill_switch(monkeypatch, str(f))
 
     def boom():
         raise RuntimeError("no creds")

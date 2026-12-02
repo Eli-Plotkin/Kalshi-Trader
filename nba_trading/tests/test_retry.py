@@ -7,7 +7,8 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from nba_trading import config, main
+from nba_trading import main
+from nba_trading.tests.fakes import use_settings
 from trader.ledger.write import Ledger
 from nba_trading.tests.test_main import FakeClient, FakeScheduler, env  # noqa: F401  (fixtures)
 
@@ -63,7 +64,7 @@ def test_retry_is_a_delayed_one_off_job_with_a_unique_id(env):  # noqa: F811
 def test_gives_up_after_three_retries_then_skips_and_marks_fired(env, ledger):  # noqa: F811
     client = NoBalance()
     attempt = 0
-    for _ in range(config.PRE_GAME_MAX_RETRIES):           # attempts 0,1,2 each queue a retry
+    for _ in range(main.SETTINGS.PRE_GAME_MAX_RETRIES):           # attempts 0,1,2 each queue a retry
         _run(env, client, attempt=attempt)
         attempt = _retry_attempt(env)
     assert attempt == 3 and env["fired"] == []
@@ -124,7 +125,7 @@ def test_failed_position_check_is_retried_not_traded(env):  # noqa: F811
 # ---------------------------------------------------------------- definitive -> never retried
 
 def test_out_of_band_is_final_not_retried(env, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(config, "FAVORITE_PRICE_MIN", 80)   # fake book asks 70
+    use_settings(monkeypatch, FAVORITE_PRICE_MIN=80)   # fake book asks 70
     client = FakeClient()
     _run(env, client)
     assert env["scheduler"].jobs == [] and env["fired"] == [env["game"]["game_id"]]
@@ -154,10 +155,10 @@ def test_successful_order_is_final(env):  # noqa: F811
 # ---------------------------------------------------------------- band safety on retry
 
 def test_a_retry_that_finds_the_price_out_of_band_does_not_buy(env, ledger, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(config, "FAVORITE_PRICE_MIN", 60)
-    monkeypatch.setattr(config, "FAVORITE_PRICE_MAX", 75)   # fake book asks 70: in band at first
+    use_settings(monkeypatch, FAVORITE_PRICE_MIN=60)
+    use_settings(monkeypatch, FAVORITE_PRICE_MAX=75)   # fake book asks 70: in band at first
     _run(env, NoBalance())                                   # attempt 0 fails to read
-    monkeypatch.setattr(config, "FAVORITE_PRICE_MAX", 65)   # price/band moved before the retry
+    use_settings(monkeypatch, FAVORITE_PRICE_MAX=65)   # price/band moved before the retry
     client = FakeClient()
     _run(env, client, attempt=_retry_attempt(env))
     assert client.order_calls == []
@@ -173,8 +174,8 @@ def test_limit_price_outside_band_is_refused(env, ledger, monkeypatch):  # noqa:
 
 
 def test_limit_price_never_exceeds_band_max_even_with_a_buffer(env, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(config, "FAVORITE_PRICE_MAX", 70)
-    monkeypatch.setattr(config, "LIMIT_PRICE_BUFFER_CENTS", 5)     # ask 70 + 5 would be 75
+    use_settings(monkeypatch, FAVORITE_PRICE_MAX=70)
+    use_settings(monkeypatch, LIMIT_PRICE_BUFFER_CENTS=5)     # ask 70 + 5 would be 75
     client = FakeClient()
     _run(env, client)
     assert client.order_calls[0]["price"] == 70

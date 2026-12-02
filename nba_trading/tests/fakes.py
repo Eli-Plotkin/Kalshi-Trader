@@ -13,6 +13,8 @@ driven by plain attributes the individual test can set:
 
 from __future__ import annotations
 
+import dataclasses
+
 
 def order_dict(order_id="oid-1", client_order_id=None, ticker="KXNBA-G1-BOS", status="executed",
                filled=0, remaining=0, limit_cents=71, avg_fill_cents=None):
@@ -51,3 +53,26 @@ class KalshiReadsMixin:
         if self.lookup_error is not None:
             raise self.lookup_error
         return (self.by_client_id or {}).get(client_order_id)
+
+
+# Fake Kalshi credentials: the settings loader requires some; nothing here ever uses them.
+TEST_CREDENTIALS = {"API_KEY_ID": "test-key-id", "PRIVATE_KEY_PATH": "/nonexistent/test-key"}
+
+
+def make_settings(**changes):
+    """The bot's settings with their defaults (and fake credentials), plus `changes`."""
+    from trader.engine.settings import load_settings
+    return dataclasses.replace(load_settings(dict(TEST_CREDENTIALS)), **changes)
+
+
+def use_settings(monkeypatch, **changes):
+    """Change some of the running bot's settings for one test (settings are immutable: replace them)."""
+    from nba_trading import main
+    monkeypatch.setattr(main, "SETTINGS", dataclasses.replace(main.SETTINGS, **changes))
+
+
+def use_kill_switch(monkeypatch, path):
+    """Point the bot and the admin command line (which reads its settings from the environment) at
+    the same kill-switch file."""
+    use_settings(monkeypatch, KILL_SWITCH_FILE=path)
+    monkeypatch.setenv("KILL_SWITCH_FILE", path)

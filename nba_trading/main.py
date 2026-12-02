@@ -2,8 +2,8 @@
 whose pre-game YES ask falls inside a configurable price band, sized as a
 fraction of EQUITY (cash plus capital at risk), capped by cash and an exposure cap.
 
-All strategy parameters (band edges, sizing, drawdown limits) come from
-`strategy_config.py`, which reads them from `.env`. The repo's defaults are deliberately
+All strategy parameters (band edges, sizing, drawdown limits) come from the
+`STRATEGY_*` variables in `.env`, read once at startup by `trader.engine.settings`. The repo's defaults are deliberately
 neutral placeholders — use `misprice_discovery/` tools to research your own band before
 configuring. Any band is a hypothesis to test, not a proven edge.
 
@@ -34,15 +34,14 @@ from trader.ledger.lock import InstanceLock, InstanceLockError
 from trader.engine import sizing
 from trader.ledger.write import Ledger
 from trader.strategies.favorite_band import strategy
-from nba_trading import config
 from trader.engine import alerts, nba_scheduler
 from nba_trading import control
 from trader.engine.portfolio import HighWaterMark, Portfolio
+from trader.engine.settings import load_settings
 
-# Alerts read their URLs and thresholds from the settings they are given (at each call, so tests
-# that patch config still work). Step 6 of the migration moves this into startup.
-alerts.configure(config)
-
+# The bot's settings (trader.engine.settings.Settings), loaded once at startup and set by run_bot();
+# every job reads them from here.
+SETTINGS = None
 # Set by run_bot(); None means "don't record" (unit tests, ad-hoc use).
 LEDGER = None
 # The running scheduler, set by _run_loop(). Jobs that need to queue follow-up jobs (the health
@@ -93,7 +92,7 @@ def _kill_switch_source(dry_run=None):
                         in this process (fail closed; a dry run is never blocked by this)
     ``dry_run=None`` means the mode the bot was started in (module global DRY_RUN).
     """
-    if os.path.exists(config.KILL_SWITCH_FILE):
+    if os.path.exists(SETTINGS.KILL_SWITCH_FILE):
         return "local"
     poller = CONTROL_POLLER
     if poller is not None and poller.remote_paused:
@@ -124,8 +123,8 @@ def _start_control_poller():
         if store is None:
             logging.info("Remote pause disabled (no CONTROL_* / REPLICATION_* bucket configured).")
             return
-        poller = ControlPoller(store, config.KILL_SWITCH_FILE, interval=config.CONTROL_POLL_SECONDS,
-                               alert_after=config.CONTROL_ALERT_AFTER_SECONDS,
+        poller = ControlPoller(store, SETTINGS.KILL_SWITCH_FILE, interval=SETTINGS.CONTROL_POLL_SECONDS,
+                               alert_after=SETTINGS.CONTROL_ALERT_AFTER_SECONDS,
                                on_event=_event)
         CONTROL_POLLER = poller
         poller.start()
@@ -150,7 +149,7 @@ def _first_control_read(dry_run):
     if poller.verified:
         return
     try:
-        ok = poller.first_poll(config.CONTROL_FIRST_READ_TIMEOUT_SECONDS)
+        ok = poller.first_poll(SETTINGS.CONTROL_FIRST_READ_TIMEOUT_SECONDS)
     except Exception:
         logging.exception("first control read failed")
         ok = False
@@ -178,15 +177,15 @@ def liveness_job():
     a full snapshot every minute. Errors are logged, never raised."""
     try:
         from trader.engine import liveness
-        liveness.touch(liveness.alive_path(config.LEDGER_FILE))
+        liveness.touch(liveness.alive_path(SETTINGS.LEDGER_FILE))
     except Exception:
         logging.exception("liveness write failed")
 
 
 def _register_liveness_job(scheduler):
-    scheduler.add_job(liveness_job, 'interval', seconds=config.LIVENESS_INTERVAL_SECONDS,
+    scheduler.add_job(liveness_job, 'interval', seconds=SETTINGS.LIVENESS_INTERVAL_SECONDS,
                       id='liveness', replace_existing=True,
-                      misfire_grace_time=config.LIVENESS_MISFIRE_GRACE_SECONDS, coalesce=True)
+                      misfire_grace_time=SETTINGS.LIVENESS_MISFIRE_GRACE_SECONDS, coalesce=True)
 
 
 def _decide(game, action, reason, dry_run, **ctx):
@@ -197,8 +196,8 @@ def _decide(game, action, reason, dry_run, **ctx):
         return LEDGER.record_decision(
             game_id=game['game_id'], home=game['home_team'], away=game['away_team'],
             tip_off_utc=game['tip_off_utc'], action=action, reason=reason, dry_run=dry_run,
-            band_min=config.FAVORITE_PRICE_MIN, band_max=config.FAVORITE_PRICE_MAX,
-            fraction=config.BANKROLL_FRACTION, **ctx)
+            band_min=SETTINGS.FAVORITE_PRICE_MIN, band_max=SETTINGS.FAVORITE_PRICE_MAX,
+            fraction=SETTINGS.BANKROLL_FRACTION, **ctx)
     except Exception:
         logging.exception("ledger decision write failed")
         return None
@@ -284,7 +283,7 @@ def confirm_fill_job(client, portfolio, ticker, order_id, shares_attempted):
         except Exception:
             logging.exception("ledger fill update failed")
 
-    if not _TRADE_LOCK.acquire(timeout=config.TRADE_LOCK_TIMEOUT_SECONDS):
+    if not _TRADE_LOCK.acquire(timeout=SETTINGS.TRADE_LOCK_TIMEOUT_SECONDS):
         logging.error(f"Fill check for {ticker}: trade lock busy; the health job will reconcile.")
         return
     try:
@@ -320,7 +319,7 @@ def _schedule_fill_check(scheduler, client, portfolio, ticker, order_id, shares,
         trigger=DateTrigger(run_date=run_at),
         args=[client, portfolio, ticker, order_id, shares],
         id=f"confirm-{order_id}", replace_existing=True,
-        misfire_grace_time=config.CONFIRM_FILL_MISFIRE_GRACE_SECONDS, coalesce=True,
+        misfire_grace_time=SETTINGS.CONFIRM_FILL_MISFIRE_GRACE_SECONDS, coalesce=True,
     )
     logging.info(f"Fill check scheduled for {run_at.isoformat()} UTC")
     return run_at
@@ -345,19 +344,19 @@ TRANSIENT_SKIP_REASONS = frozenset({
 
 def _schedule_retry(scheduler, client, portfolio, high_water, game, dry_run, attempt):
     """Queue the next evaluation if the retry budget and the clock allow. True if queued."""
-    if attempt >= config.PRE_GAME_MAX_RETRIES:
+    if attempt >= SETTINGS.PRE_GAME_MAX_RETRIES:
         return False
     tip_off = datetime.fromisoformat(game['tip_off_utc'].replace('Z', '+00:00'))
-    run_at = datetime.now(timezone.utc) + timedelta(seconds=config.PRE_GAME_RETRY_DELAY_SECONDS)
-    if run_at > tip_off - timedelta(seconds=config.PRE_GAME_RETRY_STOP_BEFORE_TIP_SECONDS):
+    run_at = datetime.now(timezone.utc) + timedelta(seconds=SETTINGS.PRE_GAME_RETRY_DELAY_SECONDS)
+    if run_at > tip_off - timedelta(seconds=SETTINGS.PRE_GAME_RETRY_STOP_BEFORE_TIP_SECONDS):
         return False
     scheduler.add_job(
         pre_game_job, trigger=DateTrigger(run_date=run_at),
         args=[client, portfolio, high_water, scheduler, game, dry_run, attempt + 1],
         id=f"{game['game_id']}-retry{attempt + 1}", replace_existing=True,
-        misfire_grace_time=config.PRE_GAME_MISFIRE_GRACE_SECONDS, coalesce=True)
+        misfire_grace_time=SETTINGS.PRE_GAME_MISFIRE_GRACE_SECONDS, coalesce=True)
     logging.warning(f"Transient failure on {game['away_team']} @ {game['home_team']}; "
-                    f"retry {attempt + 1}/{config.PRE_GAME_MAX_RETRIES} at {run_at:%H:%M:%S} UTC.")
+                    f"retry {attempt + 1}/{SETTINGS.PRE_GAME_MAX_RETRIES} at {run_at:%H:%M:%S} UTC.")
     return True
 
 
@@ -384,7 +383,7 @@ def pre_game_job(client, portfolio, high_water, scheduler, game, dry_run=True, a
     """
     retry_queued = False
     try:
-        if _TRADE_LOCK.acquire(timeout=config.TRADE_LOCK_TIMEOUT_SECONDS):
+        if _TRADE_LOCK.acquire(timeout=SETTINGS.TRADE_LOCK_TIMEOUT_SECONDS):
             try:
                 status = _pre_game_body(client, portfolio, high_water, scheduler, game, dry_run, attempt)
             finally:
@@ -392,7 +391,7 @@ def pre_game_job(client, portfolio, high_water, scheduler, game, dry_run=True, a
         else:
             # Another game held the lock the whole time: we never looked, so nothing was decided.
             logging.error(f"Could not get the trade lock for {game['game_id']} in "
-                          f"{config.TRADE_LOCK_TIMEOUT_SECONDS}s.")
+                          f"{SETTINGS.TRADE_LOCK_TIMEOUT_SECONDS}s.")
             _decide(game, "skip", "trade_lock_timeout" + (f":retry{attempt}" if attempt else ""), dry_run)
             status = "transient"
         if status == "transient":
@@ -659,7 +658,7 @@ def _pre_game_body(client, portfolio, high_water, scheduler, game, dry_run, atte
     source = _kill_switch_source(dry_run)
     if source is not None:
         if source == "local":
-            logging.warning(f"KILL SWITCH ({config.KILL_SWITCH_FILE}) present -- no new orders.")
+            logging.warning(f"KILL SWITCH ({SETTINGS.KILL_SWITCH_FILE}) present -- no new orders.")
         elif source == "remote_unverified":
             logging.warning("KILL SWITCH (remote pause channel not verified yet; live orders are refused "
                             "until one control read succeeds) -- no new orders.")
@@ -701,15 +700,15 @@ def _pre_game_body(client, portfolio, high_water, scheduler, game, dry_run, atte
     ctx["equity_cents"] = equity_cents
     _snapshot(balance_cents, open_cost, equity_cents, high_water)
     dd_pct = high_water.drawdown_pct(equity_cents)
-    if high_water.is_circuit_broken(equity_cents, config.MAX_DRAWDOWN_PCT):
+    if high_water.is_circuit_broken(equity_cents, SETTINGS.MAX_DRAWDOWN_PCT):
         logging.warning(
             f"CIRCUIT BREAKER: drawdown {dd_pct:.1f}% exceeds "
-            f"{config.MAX_DRAWDOWN_PCT}% — halting new bets."
+            f"{SETTINGS.MAX_DRAWDOWN_PCT}% — halting new bets."
         )
-        _event("CRITICAL", "circuit_breaker", f"drawdown {dd_pct:.1f}% >= {config.MAX_DRAWDOWN_PCT}%")
+        _event("CRITICAL", "circuit_breaker", f"drawdown {dd_pct:.1f}% >= {SETTINGS.MAX_DRAWDOWN_PCT}%")
         return skip(f"circuit_breaker:{dd_pct:.1f}%")
     if dd_pct > 0:
-        logging.info(f"Current drawdown {dd_pct:.1f}% (under {config.MAX_DRAWDOWN_PCT}% limit).")
+        logging.info(f"Current drawdown {dd_pct:.1f}% (under {SETTINGS.MAX_DRAWDOWN_PCT}% limit).")
 
     # Find both team tickers in open Kalshi markets
     markets = client.fetch_nba_markets()
@@ -744,10 +743,10 @@ def _pre_game_body(client, portfolio, high_water, scheduler, game, dry_run, atte
         return skip("no_ask_price")
     ctx["ask_cents"] = ask_price
 
-    if not strategy.should_buy(ask_price, config.FAVORITE_PRICE_MIN, config.FAVORITE_PRICE_MAX):
+    if not strategy.should_buy(ask_price, SETTINGS.FAVORITE_PRICE_MIN, SETTINGS.FAVORITE_PRICE_MAX):
         logging.info(
             f"{favorite_ticker} ask {ask_price}¢ outside band "
-            f"[{config.FAVORITE_PRICE_MIN}, {config.FAVORITE_PRICE_MAX}]. Skipping."
+            f"[{SETTINGS.FAVORITE_PRICE_MIN}, {SETTINGS.FAVORITE_PRICE_MAX}]. Skipping."
         )
         return skip(f"outside_band:{ask_price}")
 
@@ -757,36 +756,36 @@ def _pre_game_body(client, portfolio, high_water, scheduler, game, dry_run, atte
 
     limit_price = strategy.compute_limit_price(
         ask_cents=ask_price,
-        buffer_cents=config.LIMIT_PRICE_BUFFER_CENTS,
-        cap_cents=config.FAVORITE_PRICE_MAX,
+        buffer_cents=SETTINGS.LIMIT_PRICE_BUFFER_CENTS,
+        cap_cents=SETTINGS.FAVORITE_PRICE_MAX,
     )
 
     # Defence in depth: never send an order priced outside the configured band, whatever
     # the buffer/cap arithmetic above produced.
-    if limit_price is None or not (config.FAVORITE_PRICE_MIN <= limit_price <= config.FAVORITE_PRICE_MAX):
+    if limit_price is None or not (SETTINGS.FAVORITE_PRICE_MIN <= limit_price <= SETTINGS.FAVORITE_PRICE_MAX):
         logging.error(f"Limit price {limit_price} outside band "
-                      f"[{config.FAVORITE_PRICE_MIN}, {config.FAVORITE_PRICE_MAX}]; refusing to order.")
+                      f"[{SETTINGS.FAVORITE_PRICE_MIN}, {SETTINGS.FAVORITE_PRICE_MAX}]; refusing to order.")
         return skip("limit_outside_band")
 
     # --- Dynamic sizing: fraction of equity, capped by cash and total exposure ---
     shares = sizing.compute_shares_to_buy(
         balance_cents=equity_cents,
         ask_cents=ask_price,
-        fraction=config.BANKROLL_FRACTION,
+        fraction=SETTINGS.BANKROLL_FRACTION,
     )
     sized = shares
     ctx["limit_price"] = limit_price          # recorded even on skips: a paper trade uses it
     shares = sizing.cap_shares(
-        shares, limit_price, balance_cents, equity_cents, open_cost, config.MAX_EXPOSURE_PCT,
+        shares, limit_price, balance_cents, equity_cents, open_cost, SETTINGS.MAX_EXPOSURE_PCT,
     )
     if shares < sized:
         logging.info(f"Capped {sized} -> {shares} shares (cash ${balance_cents/100:,.2f}, "
-                     f"open cost ${open_cost/100:,.2f}, exposure cap {config.MAX_EXPOSURE_PCT}%).")
+                     f"open cost ${open_cost/100:,.2f}, exposure cap {SETTINGS.MAX_EXPOSURE_PCT}%).")
     if shares <= 0:
         logging.warning(
             f"Sized to {shares} shares for {favorite_ticker} "
             f"(equity ${equity_cents/100:,.2f}, ask {ask_price}¢, "
-            f"fraction {config.BANKROLL_FRACTION:.0%}). Skipping."
+            f"fraction {SETTINGS.BANKROLL_FRACTION:.0%}). Skipping."
         )
         # In the band but nothing to buy: unfunded account vs. capped by cash/exposure.
         return skip("in_band_unfunded" if sized <= 0 else "in_band_capped_to_zero")
@@ -798,7 +797,7 @@ def _pre_game_body(client, portfolio, high_water, scheduler, game, dry_run, atte
 
     logging.info(
         f"BUY SIGNAL: {favorite_ticker} | Ask {ask_price}¢ | "
-        f"Sizing {config.BANKROLL_FRACTION:.0%} of ${equity_cents/100:,.2f} equity = "
+        f"Sizing {SETTINGS.BANKROLL_FRACTION:.0%} of ${equity_cents/100:,.2f} equity = "
         f"{shares} shares @ limit {limit_price}¢"
     )
 
@@ -909,10 +908,10 @@ def _pre_game_body(client, portfolio, high_water, scheduler, game, dry_run, atte
     _event("CRITICAL", "duplicate_order" if duplicate else "order_failed",
            f"{favorite_ticker}: outcome unknown, resolving with Kalshi (see trade_bot.log for the server response)")
     if order_pk is not None:
-        if not duplicate and config.ORDER_LOOKUP_DELAY_SECONDS > 0:
+        if not duplicate and SETTINGS.ORDER_LOOKUP_DELAY_SECONDS > 0:
             # A POST that timed out on our side may still be processing on Kalshi's: let it settle
             # before the first lookup (a miss now is provisional anyway; see _resolve_order).
-            time.sleep(config.ORDER_LOOKUP_DELAY_SECONDS)
+            time.sleep(SETTINGS.ORDER_LOOKUP_DELAY_SECONDS)
         _resolve_order(client, portfolio, scheduler, order_pk, "lookup")
     else:
         _reconcile_ambiguous_order(client, portfolio, favorite_ticker, shares, limit_price)
@@ -928,7 +927,7 @@ def _register_job(scheduler, client, portfolio, high_water, game_entry, trigger_
         args=[client, portfolio, high_water, scheduler, game_entry, dry_run],
         id=game_entry['game_id'],
         replace_existing=True,
-        misfire_grace_time=config.PRE_GAME_MISFIRE_GRACE_SECONDS,
+        misfire_grace_time=SETTINGS.PRE_GAME_MISFIRE_GRACE_SECONDS,
         coalesce=True,
     )
     logging.info(
@@ -977,7 +976,7 @@ def setup_daily_schedule(client, portfolio, high_water, scheduler, dry_run=True)
             setup_daily_schedule, trigger=DateTrigger(run_date=now + timedelta(minutes=SCHEDULE_RETRY_MINUTES)),
             args=[client, portfolio, high_water, scheduler, dry_run],
             id='schedule-retry', replace_existing=True,
-            misfire_grace_time=config.SCHEDULE_RETRY_MISFIRE_GRACE_SECONDS, coalesce=True)
+            misfire_grace_time=SETTINGS.SCHEDULE_RETRY_MISFIRE_GRACE_SECONDS, coalesce=True)
         return
     if not games_today:
         logging.info("No NBA games today.")
@@ -1209,7 +1208,7 @@ def _register_health_job(scheduler, client, portfolio, high_water, dry_run=False
     scheduler.add_job(health_job, 'interval', minutes=30,
                       args=[client, portfolio, high_water, dry_run],
                       id='health', replace_existing=True,
-                      misfire_grace_time=config.HEALTH_MISFIRE_GRACE_SECONDS, coalesce=True)
+                      misfire_grace_time=SETTINGS.HEALTH_MISFIRE_GRACE_SECONDS, coalesce=True)
 
 
 def health_job(client, portfolio, high_water, dry_run=False):
@@ -1266,11 +1265,11 @@ def _confirm_live(env_name, base_url, input_fn=input):
     """Require the operator to type LIVE before real-money trading starts."""
     print("\n" + "=" * 60)
     print(f"  REAL MONEY: Kalshi env = {env_name.upper()}  ({base_url})")
-    print(f"  band {config.FAVORITE_PRICE_MIN}-{config.FAVORITE_PRICE_MAX}c | "
-          f"{config.BANKROLL_FRACTION:.0%} of equity per trade | "
-          f"exposure cap {config.MAX_EXPOSURE_PCT:.0f}% | "
-          f"breaker {config.MAX_DRAWDOWN_PCT:.0f}% drawdown")
-    print(f"  Stop new orders any time:  touch {config.KILL_SWITCH_FILE}")
+    print(f"  band {SETTINGS.FAVORITE_PRICE_MIN}-{SETTINGS.FAVORITE_PRICE_MAX}c | "
+          f"{SETTINGS.BANKROLL_FRACTION:.0%} of equity per trade | "
+          f"exposure cap {SETTINGS.MAX_EXPOSURE_PCT:.0f}% | "
+          f"breaker {SETTINGS.MAX_DRAWDOWN_PCT:.0f}% drawdown")
+    print(f"  Stop new orders any time:  touch {SETTINGS.KILL_SWITCH_FILE}")
     print("=" * 60)
     # Headless deployments (containers) have no terminal: BOT_LIVE_CONFIRM=LIVE in the
     # environment is the explicit, deliberate equivalent of typing LIVE.
@@ -1295,36 +1294,42 @@ def check_clock_skew(client, dry_run):
     except Exception as e:
         logging.warning(f"Clock-skew check failed ({e}); continuing without it.")
         return None
-    if abs(skew) > config.CLOCK_SKEW_MAX_LIVE_SECONDS and not dry_run:
+    if abs(skew) > SETTINGS.CLOCK_SKEW_MAX_LIVE_SECONDS and not dry_run:
         msg = (f"Local clock is off by {skew:+.1f}s vs Kalshi (limit "
-               f"{config.CLOCK_SKEW_MAX_LIVE_SECONDS:.0f}s in LIVE mode); signed requests "
+               f"{SETTINGS.CLOCK_SKEW_MAX_LIVE_SECONDS:.0f}s in LIVE mode); signed requests "
                f"would be rejected. Fix NTP and restart. Refusing to start.")
         logging.critical(msg)
         _event("CRITICAL", "clock_skew", msg)
         sys.exit(msg)
-    if abs(skew) > config.CLOCK_SKEW_WARN_SECONDS:
+    if abs(skew) > SETTINGS.CLOCK_SKEW_WARN_SECONDS:
         logging.warning(f"Local clock is off by {skew:+.1f}s vs Kalshi "
-                        f"(warn above {config.CLOCK_SKEW_WARN_SECONDS:.0f}s).")
+                        f"(warn above {SETTINGS.CLOCK_SKEW_WARN_SECONDS:.0f}s).")
         _event("WARNING", "clock_skew", f"{skew:+.1f}s")
     else:
         logging.info(f"Clock skew vs Kalshi: {skew:+.2f}s")
     return skew
 
 
-def run_bot(dry_run=True):
-    from kalshi.config import API_KEY_ID, BASE_URL, KALSHI_ENV, PRIVATE_KEY_PATH
+def run_bot(dry_run=True, settings=None):
+    """Run the bot. `settings` are the ones loaded at startup; None loads them now."""
+    global SETTINGS
+    if settings is None:
+        settings = load_settings()
+    SETTINGS = settings
+    alerts.configure(settings)
 
     _configure_logging()
 
     # One bot per database: a second process would double-trade and race on state.
-    lock = InstanceLock(config.LEDGER_FILE)
+    lock = InstanceLock(SETTINGS.LEDGER_FILE)
     try:
         lock.acquire()
     except InstanceLockError as e:
         logging.critical(str(e))
         sys.exit(f"Refusing to start: {e} Stop the other instance first.")
     try:
-        _run_locked(dry_run, API_KEY_ID, BASE_URL, KALSHI_ENV, PRIVATE_KEY_PATH)
+        _run_locked(dry_run, settings.API_KEY_ID, settings.BASE_URL, settings.KALSHI_ENV,
+                    settings.PRIVATE_KEY_PATH)
     finally:
         lock.release()
 
@@ -1337,17 +1342,17 @@ def _run_locked(dry_run, API_KEY_ID, BASE_URL, KALSHI_ENV, PRIVATE_KEY_PATH):
         key_file_path=PRIVATE_KEY_PATH,
     )
     global LEDGER, DRY_RUN
-    LEDGER = Ledger(config.LEDGER_FILE)
+    LEDGER = Ledger(SETTINGS.LEDGER_FILE)
     DRY_RUN = bool(dry_run)
     try:
         _start_control_poller()
         check_clock_skew(client, dry_run)
         _event("INFO", "startup", f"mode={'dry' if dry_run else 'LIVE'} env={KALSHI_ENV} "
-               f"band={config.FAVORITE_PRICE_MIN}-{config.FAVORITE_PRICE_MAX} frac={config.BANKROLL_FRACTION}")
+               f"band={SETTINGS.FAVORITE_PRICE_MIN}-{SETTINGS.FAVORITE_PRICE_MAX} frac={SETTINGS.BANKROLL_FRACTION}")
         # Legacy JSON files are imported once into the (empty) SQLite tables, never modified.
-        LEDGER.import_legacy_schedule(config.SCHEDULE_FILE)
-        portfolio = Portfolio(filename=config.PORTFOLIO_FILE, ledger=LEDGER)
-        high_water = HighWaterMark(filename=config.HIGH_WATER_FILE, ledger=LEDGER)
+        LEDGER.import_legacy_schedule(SETTINGS.SCHEDULE_FILE)
+        portfolio = Portfolio(filename=SETTINGS.PORTFOLIO_FILE, ledger=LEDGER)
+        high_water = HighWaterMark(filename=SETTINGS.HIGH_WATER_FILE, ledger=LEDGER)
         _run_loop(client, portfolio, high_water, dry_run)
     finally:
         _stop_control_poller()
@@ -1387,9 +1392,9 @@ def _run_loop(client, portfolio, high_water, dry_run):
     liveness_job()                                   # alive from the first second (job registered below)
 
     logging.info(
-        f"NBA Price-Segment Bot Initialized | band {config.FAVORITE_PRICE_MIN}-"
-        f"{config.FAVORITE_PRICE_MAX}¢ | sizing {config.BANKROLL_FRACTION:.0%} "
-        f"of equity | max drawdown {config.MAX_DRAWDOWN_PCT}%"
+        f"NBA Price-Segment Bot Initialized | band {SETTINGS.FAVORITE_PRICE_MIN}-"
+        f"{SETTINGS.FAVORITE_PRICE_MAX}¢ | sizing {SETTINGS.BANKROLL_FRACTION:.0%} "
+        f"of equity | max drawdown {SETTINGS.MAX_DRAWDOWN_PCT}%"
     )
 
     # Before anything new is scheduled: learn the outcome of any order we lost track of, and
@@ -1442,8 +1447,8 @@ if __name__ == "__main__":
     parser.add_argument("--live", action="store_true",
                         help="Place real orders. Default is dry-run.")
     args = parser.parse_args()
+    SETTINGS = load_settings()                 # once, at startup; run_bot passes it down
     if args.live:
-        from kalshi.config import BASE_URL, KALSHI_ENV
-        if not _confirm_live(KALSHI_ENV, BASE_URL):
+        if not _confirm_live(SETTINGS.KALSHI_ENV, SETTINGS.BASE_URL):
             sys.exit("Live trading not confirmed -- exiting without placing orders.")
-    run_bot(dry_run=not args.live)
+    run_bot(dry_run=not args.live, settings=SETTINGS)

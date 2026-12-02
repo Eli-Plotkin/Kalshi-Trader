@@ -7,7 +7,7 @@ import pytest
 from nba_trading import config, main
 from trader.engine import alerts
 from trader.ledger.write import Ledger
-from nba_trading.tests.fakes import KalshiReadsMixin
+from nba_trading.tests.fakes import KalshiReadsMixin, make_settings
 
 
 @pytest.fixture()
@@ -149,12 +149,19 @@ def test_live_confirmation_env_must_be_exactly_LIVE(monkeypatch, value):
     assert main._confirm_live("prod", "https://x", input_fn=no_terminal) is False
 
 
-def test_the_bot_gives_alerts_its_config():
-    assert alerts._settings is config
+def test_the_bot_gives_alerts_its_settings_at_startup(monkeypatch, tmp_path):
+    settings = make_settings(LEDGER_FILE=str(tmp_path / "nba_ledger.sqlite"))
+    started = []
+    monkeypatch.setattr(alerts, "_settings", None)
+    monkeypatch.setattr(main, "_configure_logging", lambda: None)
+    monkeypatch.setattr(main, "_run_locked", lambda *a, **k: started.append(a))
+    main.run_bot(dry_run=True, settings=settings)
+    assert alerts._settings is settings and main.SETTINGS is settings
+    assert started == [(True, "test-key-id", settings.BASE_URL, "prod", "/nonexistent/test-key")]
 
 
 def test_alert_defaults_catch_errors_not_only_critical():
-    assert config.ALERT_MIN_LEVEL.upper() == "ERROR"
+    assert main.SETTINGS.ALERT_MIN_LEVEL.upper() == "ERROR"
 
 
 def test_malformed_cooldown_env_does_not_crash_config(monkeypatch):

@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from nba_trading import main
+from nba_trading.tests.fakes import use_settings
 from trader.ledger.write import Ledger
 from nba_trading.tests.fakes import order_dict
 from nba_trading.tests.test_main import FakeClient, FakeScheduler, env  # noqa: F401  (fixtures)
@@ -25,7 +26,7 @@ def led(monkeypatch):
     ledger = Ledger(":memory:")
     monkeypatch.setattr(main, "LEDGER", ledger)
     monkeypatch.setattr(main, "SCHEDULER", None)
-    monkeypatch.setattr(main.config, "ORDER_LOOKUP_DELAY_SECONDS", 0, raising=False)
+    use_settings(monkeypatch, ORDER_LOOKUP_DELAY_SECONDS=0)
     for name in ("_WARNED_FOREIGN", "_SETTLE_STUCK_REPORTED", "_DUP_REPORTED"):
         getattr(main, name, set()).clear()          # tolerant: lets this file run against pre-fix code
     return ledger
@@ -186,7 +187,7 @@ def test_F4_not_found_is_rechecked_quietly_and_expires(env, led):  # noqa: F811
 
 
 def test_F4_the_first_lookup_waits_for_a_slow_post_to_land(env, led, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(main.config, "ORDER_LOOKUP_DELAY_SECONDS", 3)
+    use_settings(monkeypatch, ORDER_LOOKUP_DELAY_SECONDS=3)
     slept = []
     monkeypatch.setattr(main.time, "sleep", lambda s: slept.append(s))
     run(env, Client(order_result=None))
