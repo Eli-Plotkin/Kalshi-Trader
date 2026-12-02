@@ -155,10 +155,9 @@ def _one_line(value, limit=200) -> str:
     return " ".join(str(value).split())[:limit]
 
 
-def write_latch_file(doc=None, source="remote pause") -> bool:
-    """Create the local kill-switch file atomically (temp file + rename). An existing file is left
-    alone (its original note is the better evidence). Returns True when the file exists afterwards."""
-    path = config.KILL_SWITCH_FILE
+def write_latch_file(path, doc=None, source="remote pause") -> bool:
+    """Create the local kill-switch file ``path`` atomically (temp file + rename). An existing file is
+    left alone (its original note is the better evidence). Returns True when the file exists afterwards."""
     if os.path.exists(path):
         return True
     doc = doc or {}
@@ -190,12 +189,16 @@ def write_latch_file(doc=None, source="remote pause") -> bool:
 # ------------------------------------------------------------------ poller
 
 class ControlPoller:
-    """Daemon thread that reads ``control/pause.json`` and LATCHES a pause (see module docstring)."""
+    """Daemon thread that reads ``control/pause.json`` and LATCHES a pause (see module docstring).
+
+    ``kill_switch_file`` is the local kill-switch file the latch creates (the bot's
+    ``config.KILL_SWITCH_FILE``)."""
 
     ALERT_COOLDOWN_SECONDS = 1800   # re-raise control_unreachable at most this often
 
-    def __init__(self, store, interval=30, alert_after=300, clock=time.time, on_event=None):
+    def __init__(self, store, kill_switch_file, interval=30, alert_after=300, clock=time.time, on_event=None):
         self._store = store
+        self._kill_switch_file = kill_switch_file
         self._interval = interval
         self._alert_after = alert_after
         self._clock = clock
@@ -291,7 +294,7 @@ class ControlPoller:
         # The bucket says "not paused" (key missing or paused:false).
         if not was_paused:
             return
-        if os.path.exists(config.KILL_SWITCH_FILE):
+        if os.path.exists(self._kill_switch_file):
             # Latched and the file is still there: the remote key can never clear it.
             if previous != state:
                 msg = (f"remote pause key is now {'paused:false' if state == 'false' else 'missing'} but the "
@@ -309,10 +312,10 @@ class ControlPoller:
 
     def _latch(self, doc):
         """Make the pause durable: local file first, then the acknowledgement."""
-        file_ok = write_latch_file(doc)
+        file_ok = write_latch_file(self._kill_switch_file, doc)
         if not file_ok:
             self._emit("ERROR", "kill_switch_file_failed",
-                       f"could not create {config.KILL_SWITCH_FILE}; the pause holds in memory only "
+                       f"could not create {self._kill_switch_file}; the pause holds in memory only "
                        f"and will NOT survive a restart")
         requested_at = doc.get("requested_at")
         if self._acked_for == requested_at:
@@ -451,7 +454,8 @@ def _cmd_status(store, out) -> int:
 
 
 def _cmd_pause(store, reason, out) -> int:
-    write_latch_file({"by": "cli", "requested_at": _now_iso(), "reason": reason}, source="manual pause")
+    write_latch_file(config.KILL_SWITCH_FILE, {"by": "cli", "requested_at": _now_iso(), "reason": reason},
+                     source="manual pause")
     if not os.path.exists(config.KILL_SWITCH_FILE):
         print(f"could NOT create the local kill switch {config.KILL_SWITCH_FILE}", file=out)
         return 1

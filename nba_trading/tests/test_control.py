@@ -51,6 +51,12 @@ class FakeStore:
         self.data.pop(key, None)
 
 
+@pytest.fixture()
+def kill_switch(tmp_path):
+    """The local kill-switch file the poller latches into (never the repo's STOP_TRADING)."""
+    return str(tmp_path / "STOP_TRADING")
+
+
 class Clock:
     def __init__(self, t=1000.0):
         self.t = t
@@ -59,9 +65,9 @@ class Clock:
         return self.t
 
 
-def _poller(store, clock=None, events=None, **kw):
+def _poller(store, kill_switch, clock=None, events=None, **kw):
     ev = events if events is not None else []
-    return control.ControlPoller(store, interval=30, alert_after=kw.pop("alert_after", 300),
+    return control.ControlPoller(store, kill_switch, interval=30, alert_after=kw.pop("alert_after", 300),
                                  clock=clock or Clock(), on_event=lambda *a: ev.append(a), **kw), ev
 
 
@@ -103,9 +109,9 @@ def test_read_pause_raises_on_transport_error():
 
 # ---------------------------------------------------------------- poller state machine
 
-def test_poller_follows_pause_and_keeps_state_through_an_outage():
+def test_poller_follows_pause_and_keeps_state_through_an_outage(kill_switch):
     s = FakeStore()
-    p, events = _poller(s)
+    p, events = _poller(s, kill_switch)
     p.poll_once()
     assert p.remote_paused is False and p.last_ok_at is not None and p.last_error is None
     control.request_pause(s, by="dash", reason="x")
@@ -121,23 +127,23 @@ def test_poller_follows_pause_and_keeps_state_through_an_outage():
     assert p.remote_paused is True and p.last_error is None
     control.clear_pause(s)                                   # remote clear alone does NOT un-pause (latch)
     p.poll_once()
-    assert p.remote_paused is True and os.path.exists(config.KILL_SWITCH_FILE)
-    os.remove(config.KILL_SWITCH_FILE)                       # an admin resume: remote gone AND file gone
+    assert p.remote_paused is True and os.path.exists(kill_switch)
+    os.remove(kill_switch)                                   # an admin resume: remote gone AND file gone
     p.poll_once()
     assert p.remote_paused is False
 
 
-def test_failure_before_any_success_stays_unpaused_but_is_recorded():
+def test_failure_before_any_success_stays_unpaused_but_is_recorded(kill_switch):
     s = FakeStore()
     s.down = True
-    p, _ = _poller(s)
+    p, _ = _poller(s, kill_switch)
     p.poll_once()
     assert p.remote_paused is False and p.last_ok_at is None and "unreachable" in p.last_error
 
 
-def test_corrupt_file_keeps_last_state_and_records_error():
+def test_corrupt_file_keeps_last_state_and_records_error(kill_switch):
     s = FakeStore()
-    p, _ = _poller(s)
+    p, _ = _poller(s, kill_switch)
     control.request_pause(s, by="dash")
     p.poll_once()
     assert p.remote_paused is True
@@ -145,14 +151,14 @@ def test_corrupt_file_keeps_last_state_and_records_error():
     p.poll_once()
     assert p.remote_paused is True and "not valid JSON" in p.last_error
     # and a corrupt file with no earlier pause is not "paused" but IS reported as an error
-    p2, _ = _poller(s)
+    p2, _ = _poller(s, kill_switch)
     p2.poll_once()
     assert p2.remote_paused is False and p2.last_error
 
 
-def test_pause_events_once_per_transition():
+def test_pause_events_once_per_transition(kill_switch):
     s = FakeStore()
-    p, events = _poller(s)
+    p, events = _poller(s, kill_switch)
     p.poll_once()
     assert events == []
     control.request_pause(s, by="dash", reason="because")
@@ -165,7 +171,7 @@ def test_pause_events_once_per_transition():
     p.poll_once()
     assert [e[1] for e in events].count("remote_pause_clear_ignored") == 1
     assert [e[1] for e in events].count("remote_pause_cleared") == 0 and p.remote_paused
-    os.remove(config.KILL_SWITCH_FILE)                       # admin resume
+    os.remove(kill_switch)                                   # admin resume
     p.poll_once()
     p.poll_once()
     assert [e[1] for e in events].count("remote_pause_cleared") == 1
@@ -174,18 +180,18 @@ def test_pause_events_once_per_transition():
     assert [e[1] for e in events].count("remote_pause_requested") == 2
 
 
-def test_pause_already_present_at_startup_raises_the_event():
+def test_pause_already_present_at_startup_raises_the_event(kill_switch):
     s = FakeStore()
     control.request_pause(s, by="dash")
-    p, events = _poller(s)
+    p, events = _poller(s, kill_switch)
     p.poll_once()
     assert p.remote_paused and [e[1] for e in events] == ["remote_pause_requested"]
 
 
-def test_unreachable_alert_after_silence_once_per_cooldown():
+def test_unreachable_alert_after_silence_once_per_cooldown(kill_switch):
     s = FakeStore()
     clock = Clock()
-    p, events = _poller(s, clock=clock, alert_after=300)
+    p, events = _poller(s, kill_switch, clock=clock, alert_after=300)
     p.poll_once()                                            # ok at t=1000
     s.down = True
     clock.t = 1100
@@ -207,11 +213,11 @@ def test_unreachable_alert_after_silence_once_per_cooldown():
     assert events[-1][1] == "control_recovered"
 
 
-def test_unreachable_alert_counts_from_construction_if_never_readable():
+def test_unreachable_alert_counts_from_construction_if_never_readable(kill_switch):
     s = FakeStore()
     s.down = True
     clock = Clock(0)
-    p, events = _poller(s, clock=clock, alert_after=300)
+    p, events = _poller(s, kill_switch, clock=clock, alert_after=300)
     clock.t = 299
     p.poll_once()
     assert events == []
@@ -220,10 +226,10 @@ def test_unreachable_alert_counts_from_construction_if_never_readable():
     assert [e[1] for e in events] == ["control_unreachable"]
 
 
-def test_on_event_exception_does_not_break_polling():
+def test_on_event_exception_does_not_break_polling(kill_switch):
     s = FakeStore()
     control.request_pause(s, by="dash")
-    p = control.ControlPoller(s, on_event=lambda *a: 1 / 0)
+    p = control.ControlPoller(s, kill_switch, on_event=lambda *a: 1 / 0)
     p.poll_once()
     assert p.remote_paused is True
 
@@ -234,11 +240,11 @@ def _poller_threads():
     return [t for t in threading.enumerate() if t.name == "control-poller"]
 
 
-def test_start_stop_clean_and_idempotent():
+def test_start_stop_clean_and_idempotent(kill_switch):
     assert _poller_threads() == []
     s = FakeStore()
     control.request_pause(s, by="dash")
-    p = control.ControlPoller(s, interval=3600)
+    p = control.ControlPoller(s, kill_switch, interval=3600)
     p.stop()                                                 # stop before start is fine
     p.start()
     p.start()                                                # second start does not add a thread
@@ -375,7 +381,7 @@ def test_frontend_credential_cannot_resume_the_bot_end_to_end():
     """The owner pauses; an attacker holding the frontend credential writes paused:false, deletes the
     key and corrupts it. The bot stays paused through all of it (the latch)."""
     s = FakeStore()
-    p = control.ControlPoller(s, interval=999)
+    p = control.ControlPoller(s, config.KILL_SWITCH_FILE, interval=999)
     main.CONTROL_POLLER = p
     control.request_pause(s, by="dashboard", reason="owner sees a problem")
     p.poll_once()
@@ -393,7 +399,7 @@ def test_frontend_credential_cannot_resume_the_bot_end_to_end():
     p.poll_once()
     assert main.kill_switch_active() and "too large" in p.last_error
     # and a fresh process (restart) is still paused with the bucket empty or down
-    p2 = control.ControlPoller(FakeStore(), interval=999)
+    p2 = control.ControlPoller(FakeStore(), config.KILL_SWITCH_FILE, interval=999)
     main.CONTROL_POLLER = p2
     p2.poll_once()
     assert main.kill_switch_active()

@@ -14,7 +14,7 @@ import pytest
 
 from nba_trading import config, control, main
 from nba_trading.ledger import Ledger
-from nba_trading.tests.test_control import FakeStore
+from nba_trading.tests.test_control import FakeStore, kill_switch  # noqa: F401  (fixture)
 from nba_trading.tests.test_main import FakeClient, FakeScheduler, env  # noqa: F401  (fixtures)
 
 
@@ -29,26 +29,26 @@ def _isolated(tmp_path, monkeypatch):
             monkeypatch.delenv(k, raising=False)
 
 
-def _poller(store, events=None):
+def _poller(store, kill_switch, events=None):
     ev = events if events is not None else []
-    return control.ControlPoller(store, interval=999, on_event=lambda *a: ev.append(a)), ev
+    return control.ControlPoller(store, kill_switch, interval=999, on_event=lambda *a: ev.append(a)), ev
 
 
 # ------------------------------------------------------------------ F1: the latch (reviewer R1)
 
-def test_latch_file_and_ack_written_on_first_paused_read():
+def test_latch_file_and_ack_written_on_first_paused_read(kill_switch):
     s = FakeStore()
-    p, _ = _poller(s)
+    p, _ = _poller(s, kill_switch)
     control.request_pause(s, by="dashboard", reason="odd\nfills")
-    assert not os.path.exists(config.KILL_SWITCH_FILE)
+    assert not os.path.exists(kill_switch)
     p.poll_once()
-    note = open(config.KILL_SWITCH_FILE).read()
+    note = open(kill_switch).read()
     assert "dashboard" in note and "requested_at" in note and "latched at" in note
     assert "odd fills" in note                                  # one line: no injection of extra fields
     ack = control.read_ack(s)
     assert ack["latched"] is True and ack["by"] == "bot" and ack["acked_at"]
     assert ack["pause_requested_at"] == control.read_pause(s)["requested_at"]
-    assert not [f for f in os.listdir(os.path.dirname(config.KILL_SWITCH_FILE)) if f.endswith(".tmp")]
+    assert not [f for f in os.listdir(os.path.dirname(kill_switch)) if f.endswith(".tmp")]
 
 
 @pytest.mark.parametrize("tamper", [
@@ -60,7 +60,7 @@ def test_latch_file_and_ack_written_on_first_paused_read():
 ], ids=["false", "deleted", "corrupt", "oversized", "empty"])
 def test_nothing_remote_clears_the_latch(tamper):
     s = FakeStore()
-    p, events = _poller(s)
+    p, events = _poller(s, config.KILL_SWITCH_FILE)
     main.CONTROL_POLLER = p
     control.request_pause(s, by="dashboard")
     p.poll_once()
@@ -75,7 +75,7 @@ def test_nothing_remote_clears_the_latch(tamper):
 @pytest.mark.parametrize("raw", [b"{broken", b'{"paused": false, "pad": "' + b"A" * 50_000 + b'"}'], ids=["corrupt", "oversized"])
 def test_unreadable_key_never_counts_as_an_admin_resume_even_without_the_local_file(raw):
     s = FakeStore()
-    p, _ = _poller(s)
+    p, _ = _poller(s, config.KILL_SWITCH_FILE)
     main.CONTROL_POLLER = p
     control.request_pause(s, by="dashboard")
     p.poll_once()
@@ -87,7 +87,7 @@ def test_unreadable_key_never_counts_as_an_admin_resume_even_without_the_local_f
 
 def test_admin_resume_lets_a_running_bot_trade_again():
     s = FakeStore()
-    p, events = _poller(s)
+    p, events = _poller(s, config.KILL_SWITCH_FILE)
     main.CONTROL_POLLER = p
     control.request_pause(s, by="dashboard")
     p.poll_once()
@@ -106,24 +106,24 @@ def test_admin_resume_lets_a_running_bot_trade_again():
     assert not p.remote_paused and not main.kill_switch_active()
 
 
-def test_repause_after_resume_latches_again_and_acks_again():
+def test_repause_after_resume_latches_again_and_acks_again(kill_switch):
     s = FakeStore()
-    p, _ = _poller(s)
+    p, _ = _poller(s, kill_switch)
     control.request_pause(s, by="a")
     p.poll_once()
     control.clear_pause(s)
     control.clear_ack(s)
-    os.remove(config.KILL_SWITCH_FILE)
+    os.remove(kill_switch)
     p.poll_once()
     assert not p.remote_paused
     control.request_pause(s, by="b")
     p.poll_once()
-    assert p.remote_paused and os.path.exists(config.KILL_SWITCH_FILE) and control.read_ack(s) is not None
+    assert p.remote_paused and os.path.exists(kill_switch) and control.read_ack(s) is not None
 
 
-def test_ack_failure_is_retried_on_the_next_poll():
+def test_ack_failure_is_retried_on_the_next_poll(kill_switch):
     s = FakeStore()
-    p, _ = _poller(s)
+    p, _ = _poller(s, kill_switch)
     control.request_pause(s, by="a")
     real_put = s.put_bytes
 
@@ -144,7 +144,7 @@ def test_latch_file_failure_is_loud_but_pause_holds_in_memory(tmp_path, monkeypa
     blocker.write_text("x")
     monkeypatch.setattr(config, "KILL_SWITCH_FILE", str(blocker / "STOP_TRADING"))   # parent is a file
     s = FakeStore()
-    p, events = _poller(s)
+    p, events = _poller(s, config.KILL_SWITCH_FILE)
     main.CONTROL_POLLER = p
     control.request_pause(s, by="a")
     p.poll_once()
@@ -167,7 +167,7 @@ def test_read_ack_semantics():
 
 # ------------------------------------------------------------------ F4: bounded reads (reviewer R11)
 
-def test_reads_pass_the_cap_and_oversized_is_unreadable_not_unpaused():
+def test_reads_pass_the_cap_and_oversized_is_unreadable_not_unpaused(kill_switch):
     seen = []
 
     class Capped(FakeStore):
@@ -177,7 +177,7 @@ def test_reads_pass_the_cap_and_oversized_is_unreadable_not_unpaused():
 
     s = Capped()
     s.data[control.KEY] = b'{"paused": false, "pad": "' + b"A" * 10_000_000 + b'"}'
-    p, _ = _poller(s)
+    p, _ = _poller(s, kill_switch)
     p.poll_once()
     assert seen and seen[0] == control._max_bytes() <= 65536
     assert p.verified is False and p.last_error and not p.remote_paused
@@ -205,7 +205,7 @@ def _live_source(poller):
 def test_unverified_live_poller_is_remote_unverified_and_dry_run_is_not():
     s = FakeStore()
     s.down = True
-    p, _ = _poller(s)
+    p, _ = _poller(s, config.KILL_SWITCH_FILE)
     p.poll_once()
     assert p.verified is False
     assert _live_source(p) == "remote_unverified"
@@ -217,7 +217,7 @@ def test_unverified_live_poller_is_remote_unverified_and_dry_run_is_not():
 def test_module_mode_global_drives_the_default(monkeypatch):
     s = FakeStore()
     s.down = True
-    p, _ = _poller(s)
+    p, _ = _poller(s, config.KILL_SWITCH_FILE)
     main.CONTROL_POLLER = p
     monkeypatch.setattr(main, "DRY_RUN", False)
     assert main.kill_switch_active() is True
@@ -229,7 +229,7 @@ def test_restart_with_latch_file_and_bucket_down_is_paused():
     open(config.KILL_SWITCH_FILE, "w").write("latched earlier")
     s = FakeStore()
     s.down = True
-    p, _ = _poller(s)
+    p, _ = _poller(s, config.KILL_SWITCH_FILE)
     p.poll_once()
     main.CONTROL_POLLER = p
     assert main._kill_switch_source(False) == "local" and main._kill_switch_source(True) == "local"
@@ -238,7 +238,7 @@ def test_restart_with_latch_file_and_bucket_down_is_paused():
 def test_restart_without_latch_bucket_down_live_paused_dry_not():
     s = FakeStore()
     s.down = True
-    p, _ = _poller(s)
+    p, _ = _poller(s, config.KILL_SWITCH_FILE)
     p.poll_once()
     main.CONTROL_POLLER = p
     assert main.kill_switch_active(False) is True
@@ -248,7 +248,7 @@ def test_restart_without_latch_bucket_down_live_paused_dry_not():
 def test_first_successful_read_opens_trading_unless_paused():
     s = FakeStore()
     s.down = True
-    p, _ = _poller(s)
+    p, _ = _poller(s, config.KILL_SWITCH_FILE)
     main.CONTROL_POLLER = p
     p.poll_once()
     assert main.kill_switch_active(False)
@@ -263,7 +263,7 @@ def test_first_successful_read_opens_trading_unless_paused():
 def test_first_successful_read_with_a_pause_keeps_it_closed():
     s = FakeStore()
     control.request_pause(s, by="dash")
-    p, _ = _poller(s)
+    p, _ = _poller(s, config.KILL_SWITCH_FILE)
     main.CONTROL_POLLER = p
     p.poll_once()
     assert main._kill_switch_source(False) in ("local", "remote") and main.kill_switch_active(False)
@@ -290,7 +290,7 @@ def test_live_pre_game_job_with_an_unverified_poller_skips_finally(env, monkeypa
     monkeypatch.setattr(main, "LEDGER", led)
     s = FakeStore()
     s.down = True
-    p, _ = _poller(s)
+    p, _ = _poller(s, config.KILL_SWITCH_FILE)
     p.poll_once()
     main.CONTROL_POLLER = p
     client = FakeClient()
@@ -312,7 +312,7 @@ def test_live_pre_game_job_with_an_unverified_poller_skips_finally(env, monkeypa
 def test_dry_run_pre_game_job_is_not_blocked_by_an_unverified_poller(env, monkeypatch):  # noqa: F811
     s = FakeStore()
     s.down = True
-    p, _ = _poller(s)
+    p, _ = _poller(s, config.KILL_SWITCH_FILE)
     p.poll_once()
     main.CONTROL_POLLER = p
     client = FakeClient()
@@ -323,7 +323,7 @@ def test_dry_run_pre_game_job_is_not_blocked_by_an_unverified_poller(env, monkey
     assert env["fired"] == []
 
 
-def test_first_poll_is_bounded_when_the_store_hangs():
+def test_first_poll_is_bounded_when_the_store_hangs(kill_switch):
     release = threading.Event()
 
     class Hung:
@@ -331,7 +331,7 @@ def test_first_poll_is_bounded_when_the_store_hangs():
             release.wait(30)
             return None
 
-    p, _ = _poller(Hung())
+    p, _ = _poller(Hung(), kill_switch)
     t0 = time.monotonic()
     assert p.first_poll(0.2) is False
     assert time.monotonic() - t0 < 5 and p.verified is False
@@ -344,7 +344,7 @@ def test_first_control_read_runs_for_live_only_and_alerts_when_it_fails(monkeypa
     monkeypatch.setattr(config, "CONTROL_FIRST_READ_TIMEOUT_SECONDS", 1)
     s = FakeStore()
     s.down = True
-    p, _ = _poller(s)
+    p, _ = _poller(s, config.KILL_SWITCH_FILE)
     main.CONTROL_POLLER = p
     main._first_control_read(dry_run=True)
     assert p.last_error is None                                   # dry run: no blocking poll at all
@@ -359,7 +359,7 @@ def test_first_control_read_runs_for_live_only_and_alerts_when_it_fails(monkeypa
 def test_run_loop_reads_control_before_scheduling_games(monkeypatch):
     order = []
     s = FakeStore()
-    p, _ = _poller(s)
+    p, _ = _poller(s, config.KILL_SWITCH_FILE)
     main.CONTROL_POLLER = p
     monkeypatch.setattr(main, "LEDGER", Ledger(":memory:"))
     monkeypatch.setattr(main, "recover_orders", lambda *a, **k: None)
@@ -422,7 +422,7 @@ def test_pause_arriving_between_evaluation_and_post_stops_the_order(env, monkeyp
 
 def test_pause_latched_by_the_poller_mid_evaluation_stops_the_order(env, monkeypatch):  # noqa: F811
     s = FakeStore()
-    p, _ = _poller(s)
+    p, _ = _poller(s, config.KILL_SWITCH_FILE)
     p.poll_once()
     main.CONTROL_POLLER = p
 
@@ -503,7 +503,7 @@ def test_resume_clears_remote_first_and_removes_local_only_after(monkeypatch):
         return real_delete(key)
     s.delete = spy
     control.request_pause(s, by="dash")
-    p, _ = _poller(s)
+    p, _ = _poller(s, config.KILL_SWITCH_FILE)
     p.poll_once()
     rc, out = _cli(["resume"], s, monkeypatch)
     assert rc == 0 and not os.path.exists(config.KILL_SWITCH_FILE)
@@ -514,7 +514,7 @@ def test_resume_clears_remote_first_and_removes_local_only_after(monkeypatch):
 def test_resume_leaves_the_local_file_when_the_remote_clear_fails(monkeypatch):
     s = FakeStore()
     control.request_pause(s, by="dash")
-    p, _ = _poller(s)
+    p, _ = _poller(s, config.KILL_SWITCH_FILE)
     p.poll_once()
     s.down = True
     rc, out = _cli(["resume"], s, monkeypatch)

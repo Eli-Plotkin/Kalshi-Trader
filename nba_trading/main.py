@@ -116,7 +116,7 @@ def _start_control_poller():
         if store is None:
             logging.info("Remote pause disabled (no CONTROL_* / REPLICATION_* bucket configured).")
             return
-        poller = control.ControlPoller(store, interval=config.CONTROL_POLL_SECONDS,
+        poller = control.ControlPoller(store, config.KILL_SWITCH_FILE, interval=config.CONTROL_POLL_SECONDS,
                                        alert_after=config.CONTROL_ALERT_AFTER_SECONDS,
                                        on_event=_event)
         CONTROL_POLLER = poller
