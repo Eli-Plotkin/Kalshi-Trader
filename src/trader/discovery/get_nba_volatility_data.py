@@ -9,15 +9,12 @@ import pandas as pd
 import requests
 
 from trader.discovery.helpers import parse_event_ticker
+from trader.discovery.nba_schedule import get_multiseason_schedules, infer_required_seasons
 
 CSV_FILENAME = "kalshi_nba_volatility_data.csv"
 SERIES_TICKER = "KXNBAGAME"
 BASE_URL = "https://api.elections.kalshi.com/trade-api/v2"
 MAX_WORKERS = 30
-
-CURRENT_SCHEDULE_URL = "https://cdn.nba.com/static/json/staticData/scheduleLeagueV2.json"
-ARCHIVED_SCHEDULE_URL_TEMPLATE = "https://cdn.nba.com/static/json/staticData/scheduleLeagueV2_{index}.json"
-MAX_ARCHIVE_MISSES = 6
 
 _local = threading.local()
 
@@ -159,41 +156,6 @@ def get_candlesticks(market_ticker, start_ts, end_ts):
             return []
 
     return []
-
-
-def load_multiseason_schedules():
-    schedules = []
-
-    try:
-        data = get_session().get(CURRENT_SCHEDULE_URL, timeout=15).json()
-        league = data.get("leagueSchedule")
-        if league:
-            schedules.append(league)
-            print("  Loaded current season schedule")
-    except Exception as e:
-        print(f"  Failed to fetch current schedule: {e}")
-
-    consecutive_misses = 0
-    for index in range(1, 100):
-        if consecutive_misses >= MAX_ARCHIVE_MISSES:
-            break
-        url = ARCHIVED_SCHEDULE_URL_TEMPLATE.format(index=index)
-        try:
-            resp = get_session().get(url, timeout=10)
-            if resp.status_code == 404:
-                consecutive_misses += 1
-                continue
-            league = resp.json().get("leagueSchedule")
-            if league:
-                schedules.append(league)
-                consecutive_misses = 0
-            else:
-                consecutive_misses += 1
-        except Exception:
-            consecutive_misses += 1
-
-    print(f"  Loaded {len(schedules)} season schedules")
-    return schedules
 
 
 def build_schedule_index(schedules):
@@ -374,11 +336,11 @@ def main():
     markets = get_settled_markets(existing_tickers=existing_tickers)
 
     print("Loading NBA schedules...")
-    schedules = load_multiseason_schedules()
-    if not schedules:
+    schedules_by_season = get_multiseason_schedules(infer_required_seasons(markets))
+    if not schedules_by_season:
         print("ERROR: No NBA schedule data available.")
         return
-    schedule_index = build_schedule_index(schedules)
+    schedule_index = build_schedule_index(schedules_by_season.values())
     print(f"Schedule index: {len(schedule_index)} games indexed")
 
     event_ticker_to_data = defaultdict(list)

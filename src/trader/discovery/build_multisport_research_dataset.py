@@ -29,14 +29,13 @@ from trader.discovery.build_nba_research_dataset import (
     REQUEST_TIMEOUT_SECONDS,
     build_schedule_index,
     choose_favorite_and_underdog,
-    get_multiseason_schedules,
     get_session,
     load_existing_keys,
     parse_kalshi_date,
-    season_string_for_date,
     settlement_pnl_cents,
     summarize_market_window,
 )
+from trader.discovery.nba_schedule import get_multiseason_schedules, season_string_for_date
 
 DATASET_FILENAME = "kalshi_multisport_research_dataset.csv"
 MAX_MARKET_FETCH_WORKERS = 2
