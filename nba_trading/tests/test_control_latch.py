@@ -14,6 +14,7 @@ import pytest
 
 from nba_trading import config, control, main
 from nba_trading.ledger import Ledger
+from nba_trading.replication.store import control_store_from_env
 from nba_trading.tests.test_control import FakeStore, kill_switch  # noqa: F401  (fixture)
 from nba_trading.tests.test_main import FakeClient, FakeScheduler, env  # noqa: F401  (fixtures)
 
@@ -449,14 +450,14 @@ def test_unpaused_order_still_goes_through_the_recheck(env):  # noqa: F811
 
 def test_control_store_prefers_control_vars_then_falls_back(tmp_path):
     c, r = tmp_path / "c", tmp_path / "r"
-    store = control.control_store_from_env({"CONTROL_LOCAL_DIR": str(c), "REPLICATION_LOCAL_DIR": str(r)})
+    store = control_store_from_env({"CONTROL_LOCAL_DIR": str(c), "REPLICATION_LOCAL_DIR": str(r)})
     store.put_bytes("control/x", b"1")
     assert (c / "control" / "x").exists() and not (r / "control").exists()
-    fallback = control.control_store_from_env({"REPLICATION_LOCAL_DIR": str(r)})
+    fallback = control_store_from_env({"REPLICATION_LOCAL_DIR": str(r)})
     fallback.put_bytes("control/y", b"1")
     assert (r / "control" / "y").exists()
-    assert control.control_store_from_env({}) is None
-    blank = control.control_store_from_env({"CONTROL_LOCAL_DIR": "  ", "REPLICATION_LOCAL_DIR": str(r)})
+    assert control_store_from_env({}) is None
+    blank = control_store_from_env({"CONTROL_LOCAL_DIR": "  ", "REPLICATION_LOCAL_DIR": str(r)})
     blank.put_bytes("control/z", b"1")
     assert (r / "control" / "z").exists()                         # blank CONTROL_* means "not set"
 
@@ -479,9 +480,9 @@ def test_control_store_s3_uses_control_credentials_and_default_prefix(monkeypatc
     import nba_trading.replication.store as store_module
     monkeypatch.setattr(store_module, "store_from_env", fake_store_from_env)
     env_ = {"CONTROL_BUCKET": "ctl", "REPLICATION_BUCKET": "data"}
-    control.control_store_from_env(env_)
+    control_store_from_env(env_)
     assert captured["prefix_env"] == "CONTROL" and captured["env"] is env_
-    control.control_store_from_env({"REPLICATION_BUCKET": "data"})
+    control_store_from_env({"REPLICATION_BUCKET": "data"})
     assert captured["prefix_env"] == "REPLICATION"
 
 

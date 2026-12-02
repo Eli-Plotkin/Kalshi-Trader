@@ -383,26 +383,12 @@ class ControlPoller:
 
 
 # ------------------------------------------------------------------ store from env
-
-def _env_set(env, *names) -> bool:
-    return any((env.get(n) or "").strip() for n in names)
-
-
-def control_store_from_env(env=None):
-    """The control-channel store (docs/design-replication.md section 11.1): the ``CONTROL_*`` variables
-    (CONTROL_BUCKET, CONTROL_PREFIX, CONTROL_ENDPOINT, CONTROL_REGION, CONTROL_ACCESS_KEY_ID,
-    CONTROL_SECRET_ACCESS_KEY, CONTROL_LOCAL_DIR) when CONTROL_BUCKET or CONTROL_LOCAL_DIR is set, else
-    the ``REPLICATION_*`` store. None when neither is configured. Lazily imports the replication store."""
-    env = os.environ if env is None else env
-    from nba_trading.replication.store import store_from_env
-    if _env_set(env, "CONTROL_BUCKET", "CONTROL_LOCAL_DIR"):
-        return store_from_env("CONTROL", env)
-    return store_from_env("REPLICATION", env)
-
+# The store itself is built by nba_trading.replication.store.control_store_from_env (imported lazily).
 
 def store_configured(env=None) -> bool:
+    from nba_trading.replication.store import any_env_set
     env = os.environ if env is None else env
-    return _env_set(env, "CONTROL_BUCKET", "CONTROL_LOCAL_DIR", "REPLICATION_BUCKET", "REPLICATION_LOCAL_DIR")
+    return any_env_set(env, "CONTROL_BUCKET", "CONTROL_LOCAL_DIR", "REPLICATION_BUCKET", "REPLICATION_LOCAL_DIR")
 
 
 def build_store():
@@ -410,6 +396,7 @@ def build_store():
     Exceptions from building the store propagate."""
     if not store_configured():
         return None
+    from nba_trading.replication.store import control_store_from_env
     return control_store_from_env()
 
 

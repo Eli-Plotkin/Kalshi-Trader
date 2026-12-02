@@ -5,7 +5,8 @@ Three implementations:
 * ``LocalDirStore``  a directory standing in for a bucket (tests, local dev, REPLICATION_LOCAL_DIR).
 * ``S3Store``        boto3 against any S3-compatible endpoint (AWS S3, Cloudflare R2, Backblaze B2, MinIO).
                      ``boto3`` is an OPTIONAL import: it is only needed when no ``client`` is injected.
-* ``store_from_env`` builds one of the above from REPLICATION_* environment variables.
+* ``store_from_env`` builds one of the above from REPLICATION_* environment variables, and
+  ``control_store_from_env`` the remote-pause control store from CONTROL_* (else REPLICATION_*).
 
 Contract for every implementation:
 
@@ -329,3 +330,19 @@ def store_from_env(prefix_env="REPLICATION", env=None):
         access_key_id=get("ACCESS_KEY_ID") or None,
         secret_access_key=get("SECRET_ACCESS_KEY") or None,
     )
+
+
+def any_env_set(env, *names) -> bool:
+    """True when any of the variables ``names`` holds a non-blank value in ``env``."""
+    return any((env.get(n) or "").strip() for n in names)
+
+
+def control_store_from_env(env=None):
+    """The control-channel store (docs/design-replication.md section 11.1): the ``CONTROL_*`` variables
+    (CONTROL_BUCKET, CONTROL_PREFIX, CONTROL_ENDPOINT, CONTROL_REGION, CONTROL_ACCESS_KEY_ID,
+    CONTROL_SECRET_ACCESS_KEY, CONTROL_LOCAL_DIR) when CONTROL_BUCKET or CONTROL_LOCAL_DIR is set, else
+    the ``REPLICATION_*`` store. None when neither is configured."""
+    env = os.environ if env is None else env
+    if any_env_set(env, "CONTROL_BUCKET", "CONTROL_LOCAL_DIR"):
+        return store_from_env("CONTROL", env)
+    return store_from_env("REPLICATION", env)

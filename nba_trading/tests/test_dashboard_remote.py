@@ -65,6 +65,7 @@ def env(monkeypatch, tmp_path):
 
     store_mod = types.ModuleType("nba_trading.replication.store")
     store_mod.store_from_env = lambda: fk.store
+    store_mod.control_store_from_env = lambda: fk.control_store
 
     sub = types.ModuleType("nba_trading.replication.subscriber")
     sub.start_background = lambda store, dest, interval=30: fk.started.append((store, dest, interval))
@@ -98,7 +99,6 @@ def env(monkeypatch, tmp_path):
             raise fk.ack_state
         return fk.ack_state
     control.request_pause, control.read_pause, control.read_ack = request_pause, read_pause, read_ack
-    control.control_store_from_env = lambda: fk.control_store
     control.clear_pause = lambda store: fk.cleared.append(store)
 
     for name, mod in (("nba_trading.replication", pkg), ("nba_trading.replication.store", store_mod),
@@ -819,7 +819,7 @@ def test_remote_module_uses_only_the_documented_control_names():
     tree = ast.parse((ROOT / "nba_trading" / "dashboard" / "remote.py").read_text())    # code only, no docstrings
     used = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)
             and isinstance(n.value, ast.Name) and n.value.id == "control"}
-    assert used == {"control_store_from_env", "read_pause", "read_ack", "request_pause"}, used
+    assert used == {"read_pause", "read_ack", "request_pause"}, used
 
 
 # ---------------------------------------------------------------- bot alive / banner in the app
@@ -916,8 +916,10 @@ def test_frontend_docs_state_the_real_thresholds_and_key_model():
 # ---------------------------------------------------------------- real replication + control modules
 
 
-@pytest.mark.skipif(not all(hasattr(__import__("nba_trading.control", fromlist=["x"]), n)
-                            for n in ("control_store_from_env", "read_ack", "write_ack")),
+@pytest.mark.skipif(not all(hasattr(__import__(m, fromlist=["x"]), n)
+                            for m, n in (("nba_trading.replication.store", "control_store_from_env"),
+                                         ("nba_trading.control", "read_ack"),
+                                         ("nba_trading.control", "write_ack"))),
                     reason="control module without the control-store API")
 def test_end_to_end_with_the_real_modules_and_two_separate_buckets(tmp_path, monkeypatch):
     """Real publisher -> LocalDirStore data bucket -> real subscriber thread -> dashboard, and the pause
@@ -926,7 +928,7 @@ def test_end_to_end_with_the_real_modules_and_two_separate_buckets(tmp_path, mon
     from nba_trading import control
     from nba_trading.ledger import Ledger
     from nba_trading.replication.publisher import publish_once
-    from nba_trading.replication.store import LocalDirStore
+    from nba_trading.replication.store import LocalDirStore, control_store_from_env
 
     src = tmp_path / "src.sqlite"
     led = Ledger(str(src))
@@ -960,7 +962,7 @@ def test_end_to_end_with_the_real_modules_and_two_separate_buckets(tmp_path, mon
         next(b for b in at.button if b.label == "Request pause").click()
         at.run()
         assert any("Pause requested" in s.value for s in at.success)
-        cstore = control.control_store_from_env()
+        cstore = control_store_from_env()
         doc = control.read_pause(cstore)
         assert doc["paused"] is True and doc["by"] == "dashboard" and doc["reason"] == "e2e"
         assert not list(data_bucket.rglob("pause.json")), "the pause must not touch the DATA bucket"

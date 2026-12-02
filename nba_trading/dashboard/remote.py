@@ -10,7 +10,7 @@ boto3. Names used from them:
     nba_trading.replication.store.store_from_env()
     nba_trading.replication.subscriber.start_background(store, dest_dir, interval)
     nba_trading.replication.subscriber.read_state(dest_dir)
-    nba_trading.control.control_store_from_env()      # the CONTROL bucket (falls back to REPLICATION_*)
+    nba_trading.replication.store.control_store_from_env()   # the CONTROL bucket (falls back to REPLICATION_*)
     nba_trading.control.request_pause(store, by=..., reason=...)
     nba_trading.control.read_pause(store)
     nba_trading.control.read_ack(store)               # the bot's acknowledgement (dict or None)
@@ -113,8 +113,8 @@ def load_sync_state():
 @st.cache_resource(show_spinner=False)
 def _control_store():
     """One CONTROL store per process (CONTROL_* variables, else the REPLICATION_* store)."""
-    from nba_trading import control
-    store = control.control_store_from_env()
+    from nba_trading.replication.store import control_store_from_env
+    store = control_store_from_env()
     if store is None:
         raise RuntimeError("remote pause is not configured (set CONTROL_BUCKET / CONTROL_LOCAL_DIR, "
                            "or the REPLICATION_* variables)")
