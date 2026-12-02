@@ -1,9 +1,9 @@
-"""Publisher command line (nba_trading/replication/publisher.py): exit codes, healthcheck, callbacks."""
+"""Publisher command line (src/trader/engine/publish.py): exit codes, healthcheck, callbacks."""
 
 import json
 
 from trader.engine import alerts
-from nba_trading.replication import publisher as pubmod
+from trader.engine import publish as pubmod
 from trader.ledger.replication import snapshot as snap
 from trader.ledger.replication.store import LocalDirStore
 from trader.ledger.tests.test_replication_publisher import env  # noqa: F401  (fixture)

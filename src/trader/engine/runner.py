@@ -35,7 +35,7 @@ from trader.ledger.write import Ledger
 from trader.engine import alerts
 from trader.engine.portfolio import HighWaterMark, Portfolio
 from trader.engine.settings import load_settings
-from nba_trading import health, killswitch, orders, planner, records, state
+from trader.engine import health, killswitch, orders, planner, records, state
 
 
 def _configure_logging():
@@ -246,7 +246,7 @@ def _run_loop(client, portfolio, high_water, dry_run):
 
 
 def main(argv=None):
-    """The command line: `python -m nba_trading.main [--live]`. Loads the settings once, here, and passes
+    """The command line: `python -m trader.engine [--live]`. Loads the settings once, here, and passes
     them down."""
     parser = argparse.ArgumentParser(description="NBA price-segment bot")
     parser.add_argument("--live", action="store_true",

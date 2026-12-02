@@ -7,7 +7,7 @@ from datetime import datetime, timezone, timedelta
 
 from apscheduler.triggers.date import DateTrigger
 
-from nba_trading import records, state
+from trader.engine import records, state
 
 
 NBA_SERIES_PREFIX = "KXNBAGAME-"

@@ -13,10 +13,10 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from nba_trading import cycle, health, planner, records, runner, state
-from nba_trading.tests.fakes import use_settings
+from trader.engine import cycle, health, planner, records, runner, state
+from trader.engine.tests.fakes import use_settings
 from trader.engine.portfolio import HighWaterMark, Portfolio
-from nba_trading.tests.test_main import FakeScheduler
+from trader.engine.tests.test_cycle import FakeScheduler
 from trader.ledger.lock import InstanceLock
 from trader.ledger.write import Ledger
 from trader.ledger.tests.test_state_store import db  # noqa: F401  (fixture)
@@ -206,7 +206,7 @@ def test_confirm_fill_job_registered_with_misfire_grace(env_live):
 
 @pytest.fixture()
 def env_live(tmp_path, monkeypatch):
-    from nba_trading.tests.test_main import FakeClient
+    from trader.engine.tests.test_cycle import FakeClient
     use_settings(monkeypatch, FAVORITE_PRICE_MIN=50)
     use_settings(monkeypatch, FAVORITE_PRICE_MAX=90)
     use_settings(monkeypatch, BANKROLL_FRACTION=0.05)

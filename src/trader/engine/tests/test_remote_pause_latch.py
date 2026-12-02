@@ -9,12 +9,12 @@ import os
 
 import pytest
 
-from nba_trading import control as admin
-from nba_trading import cycle, health, killswitch, orders, planner, runner, state
-from nba_trading.replication import store as replicate
-from nba_trading.tests.fakes import use_kill_switch, use_settings
-from nba_trading.replication.store import control_store_from_env
-from nba_trading.tests.test_main import FakeClient, FakeScheduler, env  # noqa: F401  (fixtures)
+from trader.engine import admin
+from trader.engine import cycle, health, killswitch, orders, planner, runner, state
+from trader.engine import replicate
+from trader.engine.tests.fakes import use_kill_switch, use_settings
+from trader.engine.replicate import control_store_from_env
+from trader.engine.tests.test_cycle import FakeClient, FakeScheduler, env  # noqa: F401  (fixtures)
 from trader.ledger.control import ACK_KEY, KEY, read_ack, read_pause, request_pause, write_ack
 from trader.ledger.tests.test_control import FakeStore
 from trader.ledger.tests.test_control_latch import _poller
@@ -366,7 +366,7 @@ def test_control_store_s3_uses_control_credentials_and_default_prefix(monkeypatc
     def fake_store_from_env(prefix_env="REPLICATION", env=None):
         captured["prefix_env"], captured["env"] = prefix_env, env
         return object()
-    import nba_trading.replication.store as store_module
+    import trader.engine.replicate as store_module
     monkeypatch.setattr(store_module, "store_from_env", fake_store_from_env)
     env_ = {"CONTROL_BUCKET": "ctl", "REPLICATION_BUCKET": "data"}
     control_store_from_env(env_)

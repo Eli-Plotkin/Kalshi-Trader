@@ -63,7 +63,7 @@ def env(monkeypatch, tmp_path):
     fk = Fakes()
     import trader.ledger
 
-    store_mod = types.ModuleType("nba_trading.replication.store")
+    store_mod = types.ModuleType("trader.engine.replicate")
     store_mod.store_from_env = lambda: fk.store
     store_mod.control_store_from_env = lambda: fk.control_store
 
@@ -98,7 +98,7 @@ def env(monkeypatch, tmp_path):
     control.clear_pause = lambda store: fk.cleared.append(store)
 
     # A module registered under its full name is what `from a.b.c import x` finds; no parent needed.
-    for name, mod in (("nba_trading.replication.store", store_mod),
+    for name, mod in (("trader.engine.replicate", store_mod),
                       ("trader.ledger.replication.subscriber", sub), ("trader.ledger.control", control)):
         monkeypatch.setitem(sys.modules, name, mod)
     monkeypatch.setattr(trader.ledger, "control", control, raising=False)
@@ -333,7 +333,7 @@ def test_sync_error_before_any_data(env):
 def test_unstartable_sync_is_reported_not_raised(env, monkeypatch):
     def boom():
         raise RuntimeError("replication is not configured")
-    sys.modules["nba_trading.replication.store"].store_from_env = boom
+    sys.modules["trader.engine.replicate"].store_from_env = boom
     at = _login(_run())
     assert not at.exception
     assert any("Could not start the background sync" in e.value for e in at.error)
@@ -359,7 +359,7 @@ def test_request_pause_calls_control_with_the_store_and_there_is_no_resume_contr
     assert not at.toggle                                       # the local kill-switch toggle is gone
     assert [b.label for b in at.button if b.label != "Log out"] == ["Request pause"]
     assert not any("resume" in (b.label or "").lower() for b in at.button)
-    assert any("python -m nba_trading.control resume" in i.value for i in at.info)
+    assert any("python -m trader.engine.admin resume" in i.value for i in at.info)
 
     next(t for t in at.text_input if t.label.startswith("Reason")).set_value("injury news")
     next(b for b in at.button if b.label == "Request pause").click()
@@ -407,7 +407,7 @@ def test_unreadable_pause_state_degrades_to_unknown(env):
 # ---------------------------------------------------------------- credential isolation
 
 
-FORBIDDEN_PREFIXES = ("kalshi", "trader.kalshi", "agent_trader", "apscheduler", "nba_trading.main")
+FORBIDDEN_PREFIXES = ("kalshi", "trader.kalshi", "agent_trader", "apscheduler", "trader.engine.runner")
 
 
 def _imports_of(path):
@@ -442,7 +442,7 @@ from streamlit.testing.v1 import AppTest
 at = AppTest.from_file(sys.argv[1], default_timeout=60).run()
 assert not at.exception, at.exception
 bad = sorted(m for m in sys.modules if m.split(".")[0] in ("kalshi", "agent_trader", "apscheduler")
-             or m.split(".")[:2] == ["trader", "kalshi"] or m == "nba_trading.main")
+             or m.split(".")[:2] == ["trader", "kalshi"] or m == "trader.engine.runner")
 assert not bad, bad
 print("ISOLATION_OK", len(at.tabs))
 """
@@ -465,13 +465,13 @@ def test_remote_app_imports_and_runs_without_kalshi_credentials(tmp_path):
 
 
 @pytest.mark.skipif(not (ROOT / "src/trader/ledger/replication/subscriber.py").exists()
-                    or not (ROOT / "nba_trading/control.py").exists(),
+                    or not (ROOT / "src/trader/engine/admin.py").exists(),
                     reason="replication/control modules not present yet")
 def test_real_replication_and_control_modules_import_without_trading_dependencies(tmp_path):
     script = ("import sys\n"
-              "import trader.ledger.replication.subscriber, nba_trading.replication.store, nba_trading.control\n"
+              "import trader.ledger.replication.subscriber, trader.engine.replicate, trader.engine.admin\n"
               "bad = sorted(m for m in sys.modules if m.split('.')[0] in ('kalshi','agent_trader','apscheduler')"
-              " or m.split('.')[:2] == ['trader','kalshi'] or m == 'nba_trading.main')\n"
+              " or m.split('.')[:2] == ['trader','kalshi'] or m == 'trader.engine.runner')\n"
               "assert not bad, bad\nprint('OK')\n")
     env = {k: v for k, v in os.environ.items() if k not in ("API_KEY_ID", "PRIVATE_KEY_PATH")}
     env["PYTHONPATH"] = os.pathsep.join([str(ROOT / "src"), str(ROOT)])
@@ -878,7 +878,7 @@ def test_remote_app_touches_no_trading_module_even_after_login_and_pause(env, mo
     pause. If anything in the dashboard path imported or called into them, the run would raise ImportError."""
     for name in ("kalshi", "trader.kalshi", "trader.kalshi.session", "trader.kalshi.convert",
                  "trader.kalshi.read", "trader.kalshi.trade", "trader.engine.preflight", "agent_trader", "apscheduler",
-                 "apscheduler.schedulers.background", "nba_trading.main", "nba_trading.executor"):
+                 "apscheduler.schedulers.background", "trader.engine.runner", "nba_trading.executor"):
         monkeypatch.setitem(sys.modules, name, None)               # None => `import name` raises ImportError
     _sync(env)
     at = _login(_run())
@@ -914,7 +914,7 @@ def test_frontend_docs_state_the_real_thresholds_and_key_model():
 
 
 @pytest.mark.skipif(not all(hasattr(__import__(m, fromlist=["x"]), n)
-                            for m, n in (("nba_trading.replication.store", "control_store_from_env"),
+                            for m, n in (("trader.engine.replicate", "control_store_from_env"),
                                          ("trader.ledger.control", "read_ack"),
                                          ("trader.ledger.control", "write_ack"))),
                     reason="control module without the control-store API")
@@ -922,7 +922,7 @@ def test_end_to_end_with_the_real_modules_and_two_separate_buckets(tmp_path, mon
     """Real publisher -> LocalDirStore data bucket -> real subscriber thread -> dashboard, and the pause
     through a SEPARATE control directory with the real control.read_pause / read_ack."""
     import time
-    from nba_trading.replication.store import control_store_from_env
+    from trader.engine.replicate import control_store_from_env
     from trader.ledger import control
     from trader.ledger.replication.publisher import publish_once
     from trader.ledger.replication.store import LocalDirStore

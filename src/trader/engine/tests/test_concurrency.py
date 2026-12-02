@@ -8,12 +8,12 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from nba_trading import cycle, records, state
-from nba_trading.tests.fakes import use_settings
+from trader.engine import cycle, records, state
+from trader.engine.tests.fakes import use_settings
 from trader.ledger.write import Ledger
 from trader.engine.portfolio import HighWaterMark, Portfolio
-from nba_trading.tests.fakes import KalshiReadsMixin
-from nba_trading.tests.test_main import FakeScheduler, _book
+from trader.engine.tests.fakes import KalshiReadsMixin
+from trader.engine.tests.test_cycle import FakeScheduler, _book
 
 
 class TwoGameClient(KalshiReadsMixin):

@@ -1,6 +1,6 @@
 """Restore the ledger from the latest published snapshot (disaster recovery).
 
-    python -m nba_trading.replication.restore --to /app/data/nba_ledger.sqlite [--force]
+    python -m trader.engine.restore --to /app/data/nba_ledger.sqlite [--force]
 
 Use it on a fresh or replacement server before starting the bot. It downloads the snapshot the manifest
 points to, VERIFIES it (size, sha256, SQLite integrity_check, schema version), and only then puts it in
@@ -16,7 +16,7 @@ asks Kalshi about every order it has no final answer for when it starts.
 IMPORTANT: stop the old server first. Two bots against one Kalshi account is the one thing the
 file lock cannot prevent across machines.
 
-The command line (``python -m nba_trading.replication.restore``) builds the store from the environment
+The command line (``python -m trader.engine.restore``) builds the store from the environment
 and calls ``restore`` here.
 """
 from __future__ import annotations

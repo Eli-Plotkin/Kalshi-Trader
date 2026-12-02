@@ -10,7 +10,7 @@ from apscheduler.triggers.date import DateTrigger
 
 from trader.engine import sizing
 from trader.strategies.favorite_band import strategy
-from nba_trading import killswitch, orders, records, state
+from trader.engine import killswitch, orders, records, state
 
 
 # Reasons where the bot could not READ something it needs, so it never reached a decision.

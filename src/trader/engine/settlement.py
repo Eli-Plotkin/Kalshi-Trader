@@ -5,7 +5,7 @@ import logging
 from datetime import datetime, timezone, timedelta
 
 
-from nba_trading import orders, records, state
+from trader.engine import orders, records, state
 
 
 FILL_SYNC_LOOKBACK_DAYS = 7

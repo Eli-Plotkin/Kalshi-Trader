@@ -5,7 +5,7 @@ import logging
 
 
 from trader.engine import alerts
-from nba_trading import orders, records, settlement, state
+from trader.engine import orders, records, settlement, state
 
 
 HEALTH_LOCK_TIMEOUT_SECONDS = 30

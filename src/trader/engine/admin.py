@@ -1,9 +1,9 @@
 """Remote pause, bot side: the admin command line and the control store from the environment.
 
-    python -m nba_trading.control status | pause [--reason ...] | resume
+    python -m trader.engine.admin status | pause [--reason ...] | resume
 
 The pause documents, the latch and the poller live in trader.ledger.control. The control store is
-built from the environment by nba_trading.replication.store.build_store.
+built from the environment by trader.engine.replicate.build_store.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import sys
 from trader.ledger.control import (
     ACK_KEY, KEY, _now_iso, _one_line, clear_ack, clear_pause, read_ack, read_state, request_pause,
     write_latch_file)
-from nba_trading.replication import store as replicate
+from trader.engine import replicate
 from trader.engine.settings import load_settings
 
 
@@ -109,7 +109,7 @@ def _cmd_resume(store, out, kill_switch) -> int:
 
 def main(argv=None, out=None) -> int:
     out = out or sys.stdout
-    parser = argparse.ArgumentParser(prog="python -m nba_trading.control",
+    parser = argparse.ArgumentParser(prog="python -m trader.engine.admin",
                                      description="Local + remote trading pause (run on the backend server)")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status", help="show the local latch, the remote flag and the bot's ack")

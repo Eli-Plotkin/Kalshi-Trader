@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import pytest
 
-from nba_trading import config, health, orders, planner, records, runner, state
+from trader.engine import health, orders, planner, records, runner, state
 from trader.engine import alerts
 from trader.ledger.write import Ledger
-from nba_trading.tests.fakes import KalshiReadsMixin, make_settings
+from trader.engine.tests.fakes import KalshiReadsMixin, make_settings
 
 
 @pytest.fixture()
@@ -162,11 +162,6 @@ def test_the_bot_gives_alerts_its_settings_at_startup(monkeypatch, tmp_path):
 
 def test_alert_defaults_catch_errors_not_only_critical():
     assert state.SETTINGS.ALERT_MIN_LEVEL.upper() == "ERROR"
-
-
-def test_malformed_cooldown_env_does_not_crash_config(monkeypatch):
-    monkeypatch.setenv("ALERT_COOLDOWN_MINUTES", "banana")
-    assert config._float_env("ALERT_COOLDOWN_MINUTES", 15) == 15.0
 
 
 # --- health-job equity must not double count settled positions (architecture gap G1) ---

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Bot launcher. BOT_MODE controls whether real orders can be placed.
-#   BOT_MODE=dry   (default)  python -m nba_trading.main            (no orders)
-#   BOT_MODE=live             python -m nba_trading.main --live     (REAL MONEY)
+#   BOT_MODE=dry   (default)  python -m trader.engine            (no orders)
+#   BOT_MODE=live             python -m trader.engine --live     (REAL MONEY)
 #
 # The bot's --live flag normally asks you to type LIVE on a terminal. A
 # restarting container has no terminal, so the bot also accepts BOT_LIVE_CONFIRM=LIVE
@@ -14,7 +14,7 @@ mode="${BOT_MODE:-dry}"
 case "$mode" in
   dry)
     echo "entrypoint: BOT_MODE=dry -> dry run, no orders will be placed"
-    exec python -m nba_trading.main
+    exec python -m trader.engine
     ;;
   live)
     if [ "${BOT_LIVE_CONFIRM:-}" != "LIVE" ]; then
@@ -22,7 +22,7 @@ case "$mode" in
       exit 64
     fi
     echo "entrypoint: BOT_MODE=live -> REAL MONEY (KALSHI_ENV=${KALSHI_ENV:-prod})"
-    exec python -m nba_trading.main --live
+    exec python -m trader.engine --live
     ;;
   *)
     echo "entrypoint: unknown BOT_MODE='$mode' (expected dry or live). Refusing to start." >&2

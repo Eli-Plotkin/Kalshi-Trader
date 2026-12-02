@@ -67,7 +67,7 @@ def make_settings(**changes):
 
 def use_settings(monkeypatch, **changes):
     """Change some of the running bot's settings for one test (settings are immutable: replace them)."""
-    from nba_trading import state
+    from trader.engine import state
     monkeypatch.setattr(state, "SETTINGS", dataclasses.replace(state.SETTINGS, **changes))
 
 

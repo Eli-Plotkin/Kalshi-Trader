@@ -11,11 +11,11 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from nba_trading import cycle, health, orders, settlement, state
-from nba_trading.tests.fakes import use_settings
+from trader.engine import cycle, health, orders, settlement, state
+from trader.engine.tests.fakes import use_settings
 from trader.ledger.write import Ledger
-from nba_trading.tests.fakes import order_dict
-from nba_trading.tests.test_main import FakeClient, FakeScheduler, env  # noqa: F401  (fixtures)
+from trader.engine.tests.fakes import order_dict
+from trader.engine.tests.test_cycle import FakeClient, FakeScheduler, env  # noqa: F401  (fixtures)
 
 NBA = "KXNBAGAME-26OCT29ATLCLE-CLE"
 TICK = "KXNBA-G1-BOS"                    # the ticker FakeClient's orderbook uses

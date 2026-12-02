@@ -1,6 +1,6 @@
 """Ledger publisher (docs/design-replication.md section 5).
 
-Runs as its own process next to the bot:  ``python -m nba_trading.replication.publisher`` (the
+Runs as its own process next to the bot:  ``python -m trader.engine.publish`` (the
 command line, which reads the settings and wires the alert and liveness callbacks, is there).
 
 * Reads the ledger READ-ONLY; never writes to it and never blocks the bot.

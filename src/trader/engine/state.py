@@ -1,6 +1,6 @@
 """The running bot's shared state: its settings, ledger, scheduler, remote-pause poller and trade lock.
 
-Set once at startup by nba_trading.runner (settings, ledger, mode) and by the run loop (scheduler); every
+Set once at startup by trader.engine.runner (settings, ledger, mode) and by the run loop (scheduler); every
 job reads them from here. None means "not running" (unit tests, ad-hoc use).
 """
 import threading

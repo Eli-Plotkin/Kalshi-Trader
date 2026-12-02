@@ -43,4 +43,4 @@ RUN mkdir -p /app/data && chown app:app /app/data && chmod +x /app/deploy/entryp
 USER app
 
 # Default command = the bot (dry mode); compose overrides the entrypoint/command per service.
-CMD ["python", "-m", "nba_trading.main"]
+CMD ["python", "-m", "trader.engine"]

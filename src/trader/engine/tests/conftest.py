@@ -2,7 +2,7 @@
 
 import pytest
 
-from nba_trading.tests.fakes import make_settings
+from trader.engine.tests.fakes import make_settings
 
 
 @pytest.fixture(autouse=True)
@@ -16,6 +16,6 @@ def _bot_settings(monkeypatch, tmp_path):
     The bot pauses a few seconds before looking up an order whose POST timed out. That is real
     behaviour in production but would add seconds to every timeout test; tests that care about the
     pause set it explicitly (see test_review_fixes.py::test_F4_the_first_lookup_waits...)."""
-    from nba_trading import state
+    from trader.engine import state
     monkeypatch.setattr(state, "SETTINGS", make_settings(ORDER_LOOKUP_DELAY_SECONDS=0,
                                                          LEDGER_FILE=str(tmp_path / "nba_ledger.sqlite")))

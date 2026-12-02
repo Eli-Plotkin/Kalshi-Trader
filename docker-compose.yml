@@ -71,7 +71,7 @@ services:
       KILL_SWITCH_FILE: /app/data/STOP_TRADING
       # The bot polls control/pause.json (a pause requested from the frontend) from the CONTROL bucket
       # (CONTROL_* in .env; falls back to the REPLICATION_* bucket). A pause is LATCHED locally: only
-      # `python -m nba_trading.control resume` on this server clears it. In live mode the bot refuses to
+      # `python -m trader.engine.admin resume` on this server clears it. In live mode the bot refuses to
       # trade until it has read the control channel once. With no bucket configured only the local
       # kill-switch file works. The prefix is pinned here so the bot, replicator and frontend can never
       # resolve different key prefixes (a blank value would otherwise split them):
@@ -114,7 +114,7 @@ services:
     <<: *hardening
     image: kalshi-trader:${IMAGE_TAG:-local}
     build: *app-build
-    command: ["python", "-m", "nba_trading.replication.publisher"]
+    command: ["python", "-m", "trader.engine.publish"]
     mem_limit: 512m
     depends_on:
       init:

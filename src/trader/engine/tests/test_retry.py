@@ -7,10 +7,10 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from nba_trading import cycle, records, state
-from nba_trading.tests.fakes import use_settings
+from trader.engine import cycle, records, state
+from trader.engine.tests.fakes import use_settings
 from trader.ledger.write import Ledger
-from nba_trading.tests.test_main import FakeClient, FakeScheduler, env  # noqa: F401  (fixtures)
+from trader.engine.tests.test_cycle import FakeClient, FakeScheduler, env  # noqa: F401  (fixtures)
 
 
 def _run(env, client, dry_run=False, attempt=0):

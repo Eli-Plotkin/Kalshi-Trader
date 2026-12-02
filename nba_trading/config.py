@@ -92,7 +92,7 @@ SCHEDULE_RETRY_MISFIRE_GRACE_SECONDS = 600
 CLOCK_SKEW_WARN_SECONDS = 2.0     # log a WARNING above this
 CLOCK_SKEW_MAX_LIVE_SECONDS = 30.0  # refuse to start in LIVE mode above this
 
-# --- Remote pause (nba_trading/control.py; see docs/design-replication.md section 7) ---
+# --- Remote pause (src/trader/engine/admin.py; see docs/design-replication.md section 7) ---
 CONTROL_POLL_SECONDS = float(os.getenv("CONTROL_POLL_SECONDS", "30"))          # how often the bot reads control/pause.json
 CONTROL_ALERT_AFTER_SECONDS = float(os.getenv("CONTROL_ALERT_AFTER_SECONDS", "300"))  # unreadable this long -> ERROR event
 # The first control read at startup is bounded (a hung boto3 call must not block startup forever).

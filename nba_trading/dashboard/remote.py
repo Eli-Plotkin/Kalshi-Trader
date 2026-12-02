@@ -7,10 +7,10 @@ the dashboard reads `<DASHBOARD_DATA_DIR>/ledger.sqlite` read-only, exactly like
 The replication / control modules are written separately and are imported LAZILY inside the
 functions below (never at import time), so this module imports cleanly without them and without
 boto3. Names used from them:
-    nba_trading.replication.store.store_from_env()
+    trader.engine.replicate.store_from_env()
     trader.ledger.replication.subscriber.start_background(store, dest_dir, interval)
     trader.ledger.replication.subscriber.read_state(dest_dir)
-    nba_trading.replication.store.control_store_from_env()   # the CONTROL bucket (falls back to REPLICATION_*)
+    trader.engine.replicate.control_store_from_env()   # the CONTROL bucket (falls back to REPLICATION_*)
     trader.ledger.control.request_pause(store, by=..., reason=...)
     trader.ledger.control.read_pause(store)
     trader.ledger.control.read_ack(store)             # the bot's acknowledgement (dict or None)
@@ -38,7 +38,7 @@ MAX_REASON_CHARS = 200
 MAX_TIME_CHARS = 40
 
 RESUME_HELP = ("Resuming trading is intentionally not possible from this dashboard, so a compromised "
-               "dashboard cannot start the bot. To resume, run `python -m nba_trading.control resume` "
+               "dashboard cannot start the bot. To resume, run `python -m trader.engine.admin resume` "
                "on the backend server (it clears the remote pause flag and the local STOP_TRADING file).")
 
 
@@ -71,7 +71,7 @@ def sync_seconds() -> int:
 @st.cache_resource(show_spinner=False)
 def _store():
     """One store per process, built from the environment. Raising here means it is not cached."""
-    from nba_trading.replication.store import store_from_env
+    from trader.engine.replicate import store_from_env
     store = store_from_env()
     if store is None:
         raise RuntimeError("replication is not configured (set REPLICATION_BUCKET, or "
@@ -113,7 +113,7 @@ def load_sync_state():
 @st.cache_resource(show_spinner=False)
 def _control_store():
     """One CONTROL store per process (CONTROL_* variables, else the REPLICATION_* store)."""
-    from nba_trading.replication.store import control_store_from_env
+    from trader.engine.replicate import control_store_from_env
     store = control_store_from_env()
     if store is None:
         raise RuntimeError("remote pause is not configured (set CONTROL_BUCKET / CONTROL_LOCAL_DIR, "

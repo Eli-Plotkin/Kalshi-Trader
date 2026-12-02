@@ -12,10 +12,10 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from nba_trading import cycle, orders, planner, records, runner, state
-from nba_trading.tests.fakes import use_settings
+from trader.engine import cycle, orders, planner, records, runner, state
+from trader.engine.tests.fakes import use_settings
 from trader.engine.portfolio import HighWaterMark, Portfolio
-from nba_trading.tests.fakes import KalshiReadsMixin, order_dict
+from trader.engine.tests.fakes import KalshiReadsMixin, order_dict
 
 
 def _book(no_bid_dollars):

@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 from apscheduler.triggers.date import DateTrigger
 
 from trader.engine import nba_scheduler
-from nba_trading import cycle, records, state
+from trader.engine import cycle, records, state
 
 
 EASTERN = ZoneInfo("America/New_York")

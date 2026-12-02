@@ -6,7 +6,7 @@ Three implementations:
 * ``S3Store``        boto3 against any S3-compatible endpoint (AWS S3, Cloudflare R2, Backblaze B2, MinIO).
                      ``boto3`` is an OPTIONAL import: it is only needed when no ``client`` is injected.
 
-The stores are built from settings by the caller (nba_trading/replication/store.py reads them from the
+The stores are built from settings by the caller (src/trader/engine/replicate.py reads them from the
 environment for now); nothing here reads the environment.
 
 Contract for every implementation:

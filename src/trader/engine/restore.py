@@ -1,6 +1,6 @@
 """Restore the ledger from the latest published snapshot: the command line.
 
-    python -m nba_trading.replication.restore --to /app/data/nba_ledger.sqlite [--force]
+    python -m trader.engine.restore --to /app/data/nba_ledger.sqlite [--force]
 
 Builds the store from the REPLICATION_* settings and runs trader.ledger.replication.restore, which
 explains what it checks and what it refuses.
@@ -10,7 +10,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from nba_trading.replication.store import store_from_env
+from trader.engine.replicate import store_from_env
 from trader.ledger.replication.restore import RestoreError, restore
 
 

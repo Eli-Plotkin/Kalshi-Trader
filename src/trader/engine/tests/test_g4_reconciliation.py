@@ -8,10 +8,10 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from nba_trading import cycle, health, orders, planner, runner, settlement, state
+from trader.engine import cycle, health, orders, planner, runner, settlement, state
 from trader.ledger.write import Ledger
-from nba_trading.tests.fakes import order_dict
-from nba_trading.tests.test_main import FakeClient, FakeScheduler, env  # noqa: F401  (fixtures)
+from trader.engine.tests.fakes import order_dict
+from trader.engine.tests.test_cycle import FakeClient, FakeScheduler, env  # noqa: F401  (fixtures)
 
 TICKER = "KXNBA-G1-BOS"
 

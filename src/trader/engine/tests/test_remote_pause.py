@@ -10,11 +10,11 @@ import os
 
 import pytest
 
-from nba_trading import control as admin
-from nba_trading import cycle, killswitch, state
-from nba_trading.replication import store as replicate
-from nba_trading.tests.fakes import use_kill_switch, use_settings
-from nba_trading.tests.test_main import FakeClient, FakeScheduler, env  # noqa: F401  (fixtures)
+from trader.engine import admin
+from trader.engine import cycle, killswitch, state
+from trader.engine import replicate
+from trader.engine.tests.fakes import use_kill_switch, use_settings
+from trader.engine.tests.test_cycle import FakeClient, FakeScheduler, env  # noqa: F401  (fixtures)
 from trader.ledger.control import ACK_KEY, ControlPoller, KEY, read_pause, request_pause
 from trader.ledger.tests.test_control import FakeStore, _poller_threads
 from trader.ledger.write import Ledger

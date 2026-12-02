@@ -5,7 +5,7 @@ import logging
 
 
 from trader.engine import alerts
-from nba_trading import state
+from trader.engine import state
 
 
 def event(level, kind, message):

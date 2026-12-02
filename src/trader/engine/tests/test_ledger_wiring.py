@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from nba_trading import orders, settlement, state
-from nba_trading.tests.fakes import use_settings
-from nba_trading.tests.test_main import FakeClient, _run, env  # noqa: F401  (fixtures)
+from trader.engine import orders, settlement, state
+from trader.engine.tests.fakes import use_settings
+from trader.engine.tests.test_cycle import FakeClient, _run, env  # noqa: F401  (fixtures)
 from trader.ledger.tests.test_ledger import _rows, led  # noqa: F401  (led is a fixture)
 
 
@@ -66,7 +66,7 @@ def test_ledger_write_failure_never_blocks_trading(env, monkeypatch):  # noqa: F
 
 
 def test_confirm_fill_updates_ledger_and_settlement_uses_kalshi_fills(env, ledger):  # noqa: F811
-    from nba_trading.tests.fakes import KalshiReadsMixin, order_dict
+    from trader.engine.tests.fakes import KalshiReadsMixin, order_dict
     _run(env, FakeClient(), dry_run=False)
     count = _rows(ledger, "orders")[0]["count"]
 
@@ -92,7 +92,7 @@ def test_confirm_fill_updates_ledger_and_settlement_uses_kalshi_fills(env, ledge
 
 
 def test_settlement_waits_for_unresolved_market(env, ledger):  # noqa: F811
-    from nba_trading.tests.fakes import KalshiReadsMixin
+    from trader.engine.tests.fakes import KalshiReadsMixin
     _run(env, FakeClient(), dry_run=False)
 
     class C(KalshiReadsMixin):
@@ -106,7 +106,7 @@ def test_settlement_waits_for_unresolved_market(env, ledger):  # noqa: F811
 def test_settlement_never_books_an_unconfirmed_zero_fill_as_a_non_trade(env, ledger):  # noqa: F811
     """No fills stored and the order reads filled=0 with status 'executed': that is a parse gap, not
     an unfilled order. Settling it would erase a real trade from the PnL, so it must wait."""
-    from nba_trading.tests.fakes import KalshiReadsMixin, order_dict
+    from trader.engine.tests.fakes import KalshiReadsMixin, order_dict
     _run(env, FakeClient(), dry_run=False)
 
     class C(KalshiReadsMixin):
@@ -120,7 +120,7 @@ def test_settlement_never_books_an_unconfirmed_zero_fill_as_a_non_trade(env, led
 
 
 def test_settlement_books_a_confirmed_unfilled_order_as_zero(env, ledger):  # noqa: F811
-    from nba_trading.tests.fakes import KalshiReadsMixin, order_dict
+    from trader.engine.tests.fakes import KalshiReadsMixin, order_dict
     _run(env, FakeClient(), dry_run=False)
 
     class C(KalshiReadsMixin):

@@ -8,8 +8,8 @@ import logging
 
 
 from trader.ledger.control import ControlPoller
-from nba_trading.replication import store as replicate
-from nba_trading import records, state
+from trader.engine import replicate
+from trader.engine import records, state
 
 
 def kill_switch_source(dry_run=None):

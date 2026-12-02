@@ -1,10 +1,10 @@
-"""Restore command line (nba_trading/replication/restore.py): summary and exit codes."""
+"""Restore command line (src/trader/engine/restore.py): summary and exit codes."""
 
 from __future__ import annotations
 
 import io
 
-from nba_trading.replication import restore
+from trader.engine import restore
 from trader.ledger.tests.test_replication_restore import world  # noqa: F401  (fixture)
 
 

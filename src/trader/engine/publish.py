@@ -1,6 +1,6 @@
 """Ledger publisher command line (docs/design-replication.md section 5).
 
-    python -m nba_trading.replication.publisher [--db PATH] [--once] [--healthcheck]
+    python -m trader.engine.publish [--db PATH] [--once] [--healthcheck]
 
 Reads the REPLICATION_* settings and runs trader.ledger.replication.publisher with the bot's alerts
 (trader.engine.alerts) and liveness beacon (trader.engine.liveness) as its callbacks.
@@ -36,7 +36,7 @@ def _env_float(name, default):
 
 
 def main(argv=None):
-    from nba_trading.replication.store import store_from_env
+    from trader.engine.replicate import store_from_env
 
     parser = argparse.ArgumentParser(description="Publish ledger snapshots to object storage.")
     parser.add_argument("--db", default=None, help="ledger path (default: LEDGER_FILE env or data/nba_ledger.sqlite)")

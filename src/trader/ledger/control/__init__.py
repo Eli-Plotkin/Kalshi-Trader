@@ -9,7 +9,7 @@ THE PAUSE IS A LATCH (docs/design-replication.md section 11.1). The first time t
 ``control/ack.json``. After that NOTHING REMOTE can clear it: ``{"paused": false}``, a deleted or
 missing key, a corrupt or oversized file all leave the latch in place (a WARNING event
 ``remote_pause_clear_ignored`` is raised once per transition so tampering is visible). Only an action
-on the backend server clears it: ``python -m nba_trading.control resume`` clears the remote key (and
+on the backend server clears it: ``python -m trader.engine.admin resume`` clears the remote key (and
 ack) FIRST and removes the local file only if that succeeded. The latch is the local file, so it
 survives restarts, crashes and a down bucket. A running bot lets go of an in-memory latch only when
 the remote key is no longer paused AND the local file is gone, i.e. after an admin ``resume``.
@@ -28,7 +28,7 @@ Failure policy (fail-safe for money):
 
 The local kill-switch file is a path the caller passes in (``ControlPoller(store, kill_switch_file)``,
 ``write_latch_file(path)``); nothing here reads settings. The admin command line and the store built
-from the environment live with the bot (nba_trading/control.py for now).
+from the environment live with the bot (src/trader/engine/admin.py for now).
 """
 
 from __future__ import annotations
@@ -120,7 +120,7 @@ def read_pause(store):
 
 
 def clear_pause(store) -> None:
-    """ADMIN ONLY: delete the remote pause. Used by ``python -m nba_trading.control resume`` on the
+    """ADMIN ONLY: delete the remote pause. Used by ``python -m trader.engine.admin resume`` on the
     backend server. The frontend must never call this (its credential cannot, by design)."""
     store.delete(KEY)
 
@@ -165,7 +165,7 @@ def write_latch_file(path, doc=None, source="remote pause") -> bool:
             f"requested_by: {_one_line(doc.get('by', '?'))}\n"
             f"requested_at: {_one_line(doc.get('requested_at', '?'))}\n"
             f"reason: {_one_line(doc.get('reason', ''))}\n"
-            f"Remove with: python -m nba_trading.control resume\n")
+            f"Remove with: python -m trader.engine.admin resume\n")
     tmp = f"{path}.{os.getpid()}.tmp"
     try:
         directory = os.path.dirname(path)
@@ -286,7 +286,7 @@ class ControlPoller:
                 msg = (f"remote pause requested by {_one_line(doc.get('by', '?'))} at "
                        f"{_one_line(doc.get('requested_at', '?'))}"
                        f"{': ' + _one_line(doc['reason']) if doc.get('reason') else ''}; no new orders "
-                       f"until 'python -m nba_trading.control resume' is run on the server")
+                       f"until 'python -m trader.engine.admin resume' is run on the server")
                 log.critical(msg)
                 self._emit("CRITICAL", "remote_pause_requested", msg)
             self._latch(doc)
@@ -299,7 +299,7 @@ class ControlPoller:
             if previous != state:
                 msg = (f"remote pause key is now {'paused:false' if state == 'false' else 'missing'} but the "
                        f"pause is LATCHED locally and stays in force; only "
-                       f"'python -m nba_trading.control resume' on the server clears it")
+                       f"'python -m trader.engine.admin resume' on the server clears it")
                 log.warning(msg)
                 self._emit("WARNING", "remote_pause_clear_ignored", msg)
             return
