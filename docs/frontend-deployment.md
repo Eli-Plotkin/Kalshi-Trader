@@ -231,8 +231,8 @@ No cloud needed. `REPLICATION_LOCAL_DIR` makes both sides use a directory as the
    ```bash
    cp data/nba_ledger.sqlite /tmp/ledger-copy.sqlite
    python - <<'EOF'
-   from nba_trading.replication.store import LocalDirStore
-   from nba_trading.replication.publisher import publish_once
+   from trader.ledger.replication.store import LocalDirStore
+   from trader.ledger.replication.publisher import publish_once
    publish_once(LocalDirStore("/tmp/fake-bucket"), "/tmp/ledger-copy.sqlite")
    EOF
    ```
@@ -267,7 +267,7 @@ check by you:
   and whether your provider can scope keys by prefix.
 - Fly.io, Render and Streamlit Community Cloud specifics (settings and their UIs change; treat the steps as a guide).
 - TLS, reverse proxy WebSocket passthrough, and password-attempt rate limiting at the proxy.
-- The modules `nba_trading.replication.*` and `nba_trading.control` were built separately; most dashboard tests use fakes for
+- The modules `trader.ledger.replication.*` and `trader.ledger.control` were built separately; most dashboard tests use fakes for
   them (with the exact function names the dashboard calls), so the real subscriber/control behaviour against the dashboard
   has only been checked by the integration step.
 - Behaviour of a Streamlit session that stays open for days (browser reconnects, the app idling) was not soak-tested.

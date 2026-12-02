@@ -27,7 +27,7 @@ control-channel and frontend agents all build against these exact names, shapes 
  └────────────────────────────┘                                                                └──────────────────────────┘
 ```
 
-## 3. Storage interface (`nba_trading/replication/store.py`)
+## 3. Storage interface (`trader.ledger.replication.store`; built from the environment by `nba_trading/replication/store.py`)
 
 ```python
 class Store:                                   # abstract
@@ -46,7 +46,7 @@ def store_from_env(prefix_env="REPLICATION") -> Store    # see section 8
 Every method **raises** on transport errors (so callers can tell "not found" from "could not ask").
 `put_*` must be atomic from a reader's point of view (LocalDirStore: write temp + `os.replace`).
 
-## 4. Manifest and snapshot (`snapshot.py`)
+## 4. Manifest and snapshot (`trader.ledger.replication.snapshot`)
 
 `latest.json` is the single pointer a reader trusts:
 
@@ -69,7 +69,7 @@ Every method **raises** on transport errors (so callers can tell "not found" fro
 - A snapshot contains the whole ledger EXCEPT nothing is redacted: the bucket holds trade history, so it
   must be private and the frontend's key read-only (section 8).
 
-## 5. Publisher (`publisher.py`, CLI `python -m nba_trading.replication.publisher`)
+## 5. Publisher (`trader.ledger.replication.publisher`, CLI `python -m nba_trading.replication.publisher`)
 
 - Runs as its own process (compose service `replicator`), reading the ledger **read-only** (`mode=ro`); it
   never writes to the ledger and never blocks the bot.
@@ -86,7 +86,7 @@ Every method **raises** on transport errors (so callers can tell "not found" fro
 - Also writes a tiny status file `REPLICATION_STATUS_FILE` (JSON: last_success_at, consecutive_failures,
   last_error, last_seq) for the container healthcheck.
 
-## 6. Subscriber (`subscriber.py`, used by the frontend)
+## 6. Subscriber (`trader.ledger.replication.subscriber`, used by the frontend)
 
 ```python
 sync_once(store, dest_dir, *, now=None) -> SyncResult
@@ -108,7 +108,7 @@ read_state(dest_dir) -> SyncState | None      # what the dashboard shows
   stale 60 s-180 s (amber); broken > 180 s (red) (see section 11.3 for how the age is measured). A fresh snapshot with an old `bot_heartbeat_at`
   (> 45 min) means "replication fine, **bot silent**".
 
-## 7. Remote pause (`nba_trading/control.py`)
+## 7. Remote pause (`trader.ledger.control`; CLI and store glue in `nba_trading/control.py`)
 
 The frontend cannot touch the backend's `STOP_TRADING` file, so it writes `control/pause.json` to the
 bucket: `{"paused": true, "requested_at": "<iso>", "by": "<label>", "reason": "<text>"}`.
@@ -193,7 +193,7 @@ sections 3-9, **this section wins**.
   `control.read_ack(store) -> dict | None` (None if missing; raises on transport errors). The dashboard
   shows "requested at X / acknowledged by bot at Y" and warns when there is no ack after 2 poll intervals.
   `resume` also deletes `control/ack.json`.
-- **Separate control bucket (so the frontend's data key can be read-only):** `control.control_store_from_env()`
+- **Separate control bucket (so the frontend's data key can be read-only):** `nba_trading.replication.store.control_store_from_env()`
   uses `CONTROL_*` variables (`CONTROL_BUCKET`, `CONTROL_PREFIX`, `CONTROL_ENDPOINT`, `CONTROL_REGION`,
   `CONTROL_ACCESS_KEY_ID`, `CONTROL_SECRET_ACCESS_KEY`, `CONTROL_LOCAL_DIR`) when `CONTROL_BUCKET` or
   `CONTROL_LOCAL_DIR` is set, else falls back to the `REPLICATION_*` store. Backend: bot reads/writes it
@@ -216,7 +216,7 @@ sections 3-9, **this section wins**.
   still rejected.
 - Every read-only open of a downloaded/restored/replicated ledger sets `PRAGMA trusted_schema=OFF`
   (and never loads extensions): the publisher's read connection, the subscriber's checks, and
-  `dashboard.data.connect_ro`.
+  `trader.ledger.read.connect_ro`.
 - Restore additionally refuses a snapshot that fails the allow-list even with `--force`.
 
 ### 11.3 Skew-proof freshness (fixes F5)

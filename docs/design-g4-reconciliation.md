@@ -81,7 +81,7 @@ locally, following pagination, and also checking archived/historical orders if t
 endpoint). It must never place or cancel anything. `kalshi/preflight.py` gains READ-ONLY checks for
 each new endpoint (200 + shape sanity; an empty list is a pass).
 
-## 5. Ledger contract (`nba_trading/ledger.py`)
+## 5. Ledger contract (`trader.ledger.write.Ledger`)
 
 Schema changes need a **migration** (the live `data/nba_ledger.sqlite` already exists): use
 `PRAGMA user_version`; migrations are idempotent `ALTER TABLE ... ADD COLUMN` steps run in `Ledger.__init__`

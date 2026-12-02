@@ -99,7 +99,7 @@ flowchart TB
   end
   KC["trader.kalshi KalshiClient<br/>signing, retries on GET, error mapping"]
   CFG["strategy_config.py + nba_trading/config.py<br/>(env-driven)"]
-  DASHP["dashboard/app.py (Streamlit)<br/>dashboard/data.py (pure pandas)"]
+  DASHP["dashboard/app.py (Streamlit)<br/>dashboard/data.py (pure pandas)<br/>trader.ledger.read (SQL)"]
   PF["kalshi/preflight.py<br/>(manual, read-only checks)"]
   LSP["Litestream"]
   DB[("nba_ledger.sqlite")]
@@ -147,7 +147,7 @@ flowchart TB
 | Health + settlement | `health_job`, `settle_open_orders`, `settle_paper_trades` | Every 30 min (and once synchronously at startup): balance, snapshot, settle finished games, write `heartbeat` event, ping Healthchecks (`/fail` if balance unreadable or on exception). |
 | Paper trades | `Ledger.unsettled_paper_candidates`, `record_paper_trade`, `settle_paper_trades` | In-band **dry-run** decisions (`action='buy'` or reason `in_band_unfunded` / `in_band_capped_to_zero`) become one-contract hypothetical trades at `limit_price` (fallback `ask_cents`), settled from the market `result`. First eligible decision per `game_id` only. |
 | Alerts | `alerts.py: notify`, `ping_healthcheck`, `flush` | Push to ntfy and/or webhook at `>= ALERT_MIN_LEVEL` (effective default **ERROR**), per-`kind` 15-min dedupe held in memory, daemon threads, 5 s timeout, all exceptions swallowed, URLs redacted. |
-| Ledger layer | `ledger.py: Ledger`, `InstanceLock`, fee/PnL helpers | Schema, all SQL, transactions, legacy JSON import, single-instance flock. |
+| Ledger layer | `trader.ledger`: `schema` (schema, migrations), `write.Ledger`, `lock.InstanceLock`, `read` (dashboard queries); fee/PnL math in `trader.core.fees` | Schema, all SQL, transactions, legacy JSON import, single-instance flock. |
 | Config | `strategy_config.py`, `nba_trading/config.py`, `kalshi/config.py` | Env-driven: price band, bankroll fraction, limit buffer, drawdown and exposure limits (neutral placeholder defaults); paths; alert URLs; misfire graces; clock-skew thresholds (warn 2s, refuse live 30s). `kalshi/config.py` raises at import if `API_KEY_ID`/`PRIVATE_KEY_PATH` are missing. |
 
 Scheduler jobs (all APScheduler 3.11.2, UTC, default in-memory store and thread pool, `coalesce=True`):
@@ -692,7 +692,7 @@ separate writable volume; record toggles in an append-only file the bot ingests 
 | I9 | Kalshi is authoritative for cash and positions | reconcile; balance read each evaluation | **[V]** (reconcile only runs in live pre-game) |
 | I10 | Tip-off = `expected_expiration_time` - 3 h | `EXPECTED_EXPIRATION_AFTER_TIP` | **[A]** (the code comment cites 30 settled games; not re-verified here) |
 | I11 | The dashboard cannot change trading except via the kill switch | no other write code | **[V/T]** for the app code; not enforced at the filesystem level |
-| I12 | All durable state is in one file that Litestream replicates | `ledger.py` design | **[V]** for the file; replication itself **[D]** |
+| I12 | All durable state is in one file that Litestream replicates | `trader.ledger` design | **[V]** for the file; replication itself **[D]** |
 
 ### 8.2 Known gaps / unverified (ranked roughly by importance before going live)
 
@@ -816,4 +816,3 @@ A separate reviewer attacked the split architecture and reproduced these, all si
 | Bootstrap script not safe to re-run; `.dockerignore` secret patterns root-only; CI step that could not fail | fixed |
 
 Still open (accepted): real S3/R2/B2 behaviour and Docker are unverified; see `deployment.md` section 14.
-
