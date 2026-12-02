@@ -697,3 +697,98 @@ Later:
   part of this step. Pre-existing pyflakes warnings (unused imports in `friction_simulator` and
   `kelly_simulator`, two f-strings without placeholders) moved as they were.
 - CI (protected) does not run or import the research code; nothing new for the person updating it.
+
+### Step: 9 cleanup
+
+Deleted (nothing ran or imported them any more): `kalshi/` (`__init__.py`, `config.py`), `nba_trading/`
+(`__init__.py`, `config.py`, `tests/__init__.py`, `tests/test_config.py`, `tests/test_settings_parity.py`) and
+`strategy_config.py`. All code now lives under `src/trader/`. The root `conftest.py` stays: it is what keeps pytest
+out of `archive/` (`collect_ignore`), which still holds code whose imports no longer resolve.
+
+The two old test files, and why they were replaced rather than kept: their only subjects were the modules this step
+deletes. `test_config.py` checked `nba_trading.config._float_env` (a malformed `ALERT_COOLDOWN_MINUTES` falls back to
+15); `trader.engine.settings` has the same rule, covered by
+`test_alert_cooldown_and_first_read_timeout_fall_back_when_malformed`. `test_settings_parity.py` (4 tests) compared
+each new loader with the old modules on the test environment; its own docstring said it goes with them. To keep what
+it proved, the first commit of this step recorded the old modules' values (by importing them, with dotenv disabled so
+no local settings file was read) for a credentials-only environment and an every-variable environment, and added 5
+tests that hold the loaders to those values in value and exact type, while the parity tests still ran beside them:
+`src/trader/engine/tests/test_settings_retired_values.py` (3: defaults, every variable, the field set is exactly the
+36 old public names), `src/trader/dashboard/tests/test_settings_retired_values.py` (1) and
+`src/trader/discovery/tests/test_settings_retired_values.py` (1). Passing tests: 1,181 after that commit, 1,176 after
+the deletion, the same as before the step. **A person should confirm this replacement is acceptable**: the working
+rule says never delete a test; the step's instructions say delete the old packages, and those 5 tests were their last
+users (step 7 left this decision open).
+
+Images:
+
+- `Dockerfile` (bot and replicator): `PYTHONPATH=/app/src`; copies only `src/trader/__init__.py` and
+  `src/trader/{core,kalshi,strategies,ledger,engine}`, plus `deploy/`; no more `kalshi/`, `nba_trading/`,
+  `strategy_config.py`. CMD unchanged (`python -m trader.engine`). The kill switch default is still `/app/STOP_TRADING`
+  (three levels above `src/trader/engine/`); compose sets it to the volume anyway.
+- `Dockerfile.frontend`: copies only `src/trader/__init__.py` and `src/trader/{core,ledger,dashboard}`, plus
+  `.streamlit/`. CMD unchanged (`streamlit run src/trader/dashboard/app.py`).
+- Checked without Docker: each image's file set (those packages, tests removed) copied into an empty folder, then
+  every module imported with only that `src/` on the path and the repo out of reach: 37 bot modules, 17 dashboard
+  modules, all import, and no old package is loaded. Images still not built (no Docker here).
+- `.dockerignore`: keeps `src/trader/discovery/` out as a second guard (comment says neither Dockerfile copies it).
+- `docker-compose.yml` and `deploy/` needed nothing: they already use `python -m trader.engine`,
+  `trader.engine.publish` and `trader.engine.admin`, and name no old path.
+
+`change:` commits, and why:
+
+- `change: pin the settings loaders to the values the retired config modules gave`: see above (5 new tests).
+- `change: each image copies only the src/trader packages it imports`: the image work above. The dashboard packaging
+  test (`test_the_files_the_dockerfile_copies_exist_...`) asserted `"src"` was a COPY source; it now asserts
+  `"src/trader/dashboard"` is. Its other checks (every source exists, no secrets, nothing that can trade) are unchanged.
+- `change: delete the old packages kalshi/, nba_trading/ and strategy_config.py`: the deletion.
+- `change: drop the remaining references to the deleted packages in code and comments`: the settings modules'
+  docstrings and comments call the old modules retired (the provenance is kept on purpose); `dashboard/app.py`'s
+  no-trading note names `trader.kalshi` and `trader.engine`; two engine test docstrings; the `python-dotenv` comment in
+  `requirements-frontend.txt`. `tests/integration/test_dashboard.py` no longer blocks `nba_trading.executor` in its
+  no-trading-import run: that module never existed in this repo's history (checked with `git log --all`), so blocking
+  it did nothing. It still blocks top-level `kalshi`, harmless and left.
+- `change: point the docs at the finished src/trader layout`: README (bot named `trader.engine`, old rows gone,
+  `PYTHONPATH=src`), `architecture.md`, `frontend-deployment.md`, `design-g4-reconciliation.md`, `system-architecture.md`.
+- `change: log step 9 cleanup`: this entry.
+
+`docs/architecture.md`: its paths now name `trader.engine` and its modules (bot heading, data flow, the admin resume
+command, a dead link to `sportsbook_sourced/CLAUDE.md` now points at the archive folder), and its intro no longer says
+it describes the pre-migration code. Much of it overlaps `system-architecture.md` and Part 1 describes archived code.
+**A person decides whether to retire it**; its intro says so. `system-architecture.md` section 8.3 keeps its dated
+entries, which cite the old paths as they were when written; the evidence-tag line says so.
+
+Left for a person (protected or unreadable to agents):
+
+- `.github/workflows/ci.yml` still names old modules. Exactly:
+  - line 26: comment `kalshi/config.py raises at import if these are missing`. Nothing reads credentials at import
+    now; the `env` block (lines 25 to 30) can go, or the comment can say the values are dummies.
+  - line 73: `import nba_trading.dashboard.data, nba_trading.dashboard.freshness, nba_trading.dashboard.auth,
+    nba_trading.dashboard.remote, nba_trading.control, nba_trading.replication.subscriber` ->
+    `trader.dashboard.data, trader.dashboard.freshness, trader.dashboard.auth, trader.dashboard.remote,
+    trader.ledger.control, trader.ledger.replication.subscriber`.
+  - line 76: `nba_trading.dashboard.remote, nba_trading.control, nba_trading.replication.subscriber` -> as line 73.
+  - line 77: `m.split('.')[0] in ('kalshi', 'apscheduler', 'agent_trader') or m == 'nba_trading.main'` -> also reject
+    `m.startswith(('trader.kalshi', 'trader.engine'))` (the bot is now several `trader.engine` modules).
+  - line 82: `nba_trading/tests/test_freshness.py` -> `src/trader/dashboard/tests/test_freshness.py`.
+  - line 106: `import nba_trading.main, nba_trading.replication.publisher, nba_trading.replication.restore,
+    nba_trading.control` -> `trader.engine.runner, trader.engine.publish, trader.engine.restore, trader.engine.admin`.
+  - line 132: `import nba_trading.main, nba_trading.replication.publisher, nba_trading.control` ->
+    `trader.engine.runner, trader.engine.publish, trader.engine.admin` (the image sets `PYTHONPATH=/app/src`).
+  - line 148: `nba_trading.dashboard.freshness, .auth, .remote, .data` -> `trader.dashboard.freshness, .auth, .remote,
+    .data`.
+  - The `frontend-deps` (lines 67 to 82) and `backend-deps` (lines 104 to 107) jobs run from the checkout with no
+    `PYTHONPATH`; with the code under `src/` they need `PYTHONPATH: src` in their `env`, or the imports on lines 73,
+    76 and 106 fail even with the new names.
+- `Makefile`: `TEST_ENV` and its comment (lines 10 to 12) exist only because the old `kalshi/config.py` raised without
+  credentials; it can go, and `PYTHONPATH := src:.` can become `src`. Checked: the full suite passes (1,176) with
+  `PYTHONPATH=src` and none of `API_KEY_ID`, `PRIVATE_KEY_PATH`, `KALSHI_ENV` set.
+- `pyproject.toml`: `testpaths` still lists `kalshi`, `nba_trading`, `misprice_discovery`; none exists now (ignored).
+- `scripts/gates/check_rules.py` (`LEGACY`) and `check_commits.py` (`ROOTS`) still name the old packages; they guard
+  the migration and go with section H when it ends.
+- `docs/repo-structure.md`: its status line says the migration has not started, and it says `architecture.md`
+  describes today's code. The migration table is the plan, so its old paths are fine.
+- `.env.example` (agents may not read it, G4) names old paths on lines 1 (`kalshi/config.py`), 8
+  (`strategy_config.py`), 12 to 14, 23 and 42 (`misprice_discovery/`, `nba_trading/`), and 74
+  (`python -m nba_trading.control resume` -> `python -m trader.engine.admin resume`).
+- `CLAUDE.md` (protected): names none of the old paths; nothing to do.
