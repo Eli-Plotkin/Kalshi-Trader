@@ -79,7 +79,7 @@ PRE_GAME_MAX_RETRIES = 3                     # retries after the first attempt (
 PRE_GAME_RETRY_DELAY_SECONDS = 60
 PRE_GAME_RETRY_STOP_BEFORE_TIP_SECONDS = 180  # no retry that would run closer than this to tip-off
 
-# Games that tip off together are evaluated one at a time (see main._TRADE_LOCK) so each sees
+# Games that tip off together are evaluated one at a time (see the engine's state.TRADE_LOCK) so each sees
 # the previous game's order when it checks cash and the exposure cap. A game that cannot get
 # the lock in this long is treated as a transient failure (retried, then skipped).
 TRADE_LOCK_TIMEOUT_SECONDS = 90

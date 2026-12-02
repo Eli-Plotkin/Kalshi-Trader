@@ -1,10 +1,10 @@
-"""Alerts / dead-man's switch / crash / live-confirmation wiring in main.py."""
+"""Alerts / dead-man's switch / crash / live-confirmation wiring of the bot (runner, records, health)."""
 
 from __future__ import annotations
 
 import pytest
 
-from nba_trading import config, main
+from nba_trading import config, health, orders, planner, records, runner, state
 from trader.engine import alerts
 from trader.ledger.write import Ledger
 from nba_trading.tests.fakes import KalshiReadsMixin, make_settings
@@ -21,30 +21,30 @@ def calls(monkeypatch):
 
 def test_event_pushes_an_alert_and_records_it(calls, monkeypatch):
     led = Ledger(":memory:")
-    monkeypatch.setattr(main, "LEDGER", led)
-    main._event("CRITICAL", "circuit_breaker", "drawdown 30%")
+    monkeypatch.setattr(state, "LEDGER", led)
+    records.event("CRITICAL", "circuit_breaker", "drawdown 30%")
     assert calls["notify"] == [("CRITICAL", "circuit_breaker", "drawdown 30%")]
     assert led.conn.execute("SELECT kind FROM events").fetchone()[0] == "circuit_breaker"
 
 
 def test_event_alerts_even_without_a_ledger(calls, monkeypatch):
-    monkeypatch.setattr(main, "LEDGER", None)
-    main._event("ERROR", "reconcile_failed", "x")
+    monkeypatch.setattr(state, "LEDGER", None)
+    records.event("ERROR", "reconcile_failed", "x")
     assert calls["notify"] == [("ERROR", "reconcile_failed", "x")]
 
 
 def test_heartbeat_events_do_not_push_alerts(calls, monkeypatch):
-    monkeypatch.setattr(main, "LEDGER", Ledger(":memory:"))
-    main._event("INFO", "heartbeat", "ok")
+    monkeypatch.setattr(state, "LEDGER", Ledger(":memory:"))
+    records.event("INFO", "heartbeat", "ok")
     assert calls["notify"] == []
 
 
 def test_alert_failure_cannot_break_event_recording(monkeypatch):
     led = Ledger(":memory:")
-    monkeypatch.setattr(main, "LEDGER", led)
+    monkeypatch.setattr(state, "LEDGER", led)
     # alerts.notify itself never raises, but even the ledger path must not depend on it
     monkeypatch.setattr(alerts, "notify", lambda *a: False)
-    main._event("ERROR", "x", "y")
+    records.event("ERROR", "x", "y")
     assert led.conn.execute("SELECT COUNT(*) FROM events").fetchone()[0] == 1
 
 
@@ -75,31 +75,31 @@ class _HW:
 
 
 def test_health_job_pings_ok_when_balance_fetch_works(calls, monkeypatch):
-    monkeypatch.setattr(main, "LEDGER", Ledger(":memory:"))
-    main.health_job(_C(1000), _P(), _HW())
+    monkeypatch.setattr(state, "LEDGER", Ledger(":memory:"))
+    health.health_job(_C(1000), _P(), _HW())
     assert calls["ping"] == ["ok"]
 
 
 def test_health_job_pings_fail_when_api_is_unreachable(calls, monkeypatch):
-    monkeypatch.setattr(main, "LEDGER", Ledger(":memory:"))
-    main.health_job(_C(None), _P(), _HW())
+    monkeypatch.setattr(state, "LEDGER", Ledger(":memory:"))
+    health.health_job(_C(None), _P(), _HW())
     assert calls["ping"] == ["fail"]
     assert any(k == "balance_fetch_failed" for _, k, _ in calls["notify"])
 
 
 def test_health_job_pings_fail_on_exception(calls, monkeypatch):
-    monkeypatch.setattr(main, "LEDGER", Ledger(":memory:"))
+    monkeypatch.setattr(state, "LEDGER", Ledger(":memory:"))
 
     class Boom(_C):
         def get_balance(self):
             raise RuntimeError("down")
 
-    main.health_job(Boom(), _P(), _HW())
+    health.health_job(Boom(), _P(), _HW())
     assert calls["ping"] == ["fail"]
 
 
 def test_crash_alerts_and_exits_nonzero(calls, monkeypatch):
-    monkeypatch.setattr(main, "LEDGER", Ledger(":memory:"))
+    monkeypatch.setattr(state, "LEDGER", Ledger(":memory:"))
 
     class FakeSched:
         def __init__(self, **kw): pass
@@ -108,16 +108,16 @@ def test_crash_alerts_and_exits_nonzero(calls, monkeypatch):
         def add_job(self, *a, **k): pass
         def add_listener(self, *a, **k): pass
 
-    monkeypatch.setattr(main, "BackgroundScheduler", FakeSched)
-    monkeypatch.setattr(main, "recover_orders", lambda *a, **k: (0, 0))
-    monkeypatch.setattr(main, "health_job", lambda *a: None)
-    monkeypatch.setattr(main, "_register_health_job", lambda *a: None)
-    monkeypatch.setattr(main, "setup_daily_schedule", lambda *a, **k: None)
+    monkeypatch.setattr(runner, "BackgroundScheduler", FakeSched)
+    monkeypatch.setattr(orders, "recover_orders", lambda *a, **k: (0, 0))
+    monkeypatch.setattr(health, "health_job", lambda *a: None)
+    monkeypatch.setattr(health, "register_health_job", lambda *a: None)
+    monkeypatch.setattr(planner, "setup_daily_schedule", lambda *a, **k: None)
 
     def boom(_):
         raise RuntimeError("scheduler exploded")
 
-    monkeypatch.setattr(main.time, "sleep", boom)
+    monkeypatch.setattr(runner.time, "sleep", boom)
     hw = _HW()
     hw.update = lambda *a: None
 
@@ -125,7 +125,7 @@ def test_crash_alerts_and_exits_nonzero(calls, monkeypatch):
         def has_any_positions(self): return False
 
     with pytest.raises(SystemExit) as exc:
-        main._run_loop(_C(1000), P(), hw, dry_run=True)
+        runner._run_loop(_C(1000), P(), hw, dry_run=True)
     assert exc.value.code == 1
     assert any(k == "bot_crash" for _, k, _ in calls["notify"])
 
@@ -136,7 +136,7 @@ def test_live_confirmation_accepts_env_without_a_terminal(monkeypatch):
     def no_terminal(_):
         raise EOFError
 
-    assert main._confirm_live("prod", "https://x", input_fn=no_terminal) is True
+    assert runner._confirm_live("prod", "https://x", input_fn=no_terminal) is True
 
 
 @pytest.mark.parametrize("value", ["", "live", "yes", "TRUE"])
@@ -146,22 +146,22 @@ def test_live_confirmation_env_must_be_exactly_LIVE(monkeypatch, value):
     def no_terminal(_):
         raise EOFError
 
-    assert main._confirm_live("prod", "https://x", input_fn=no_terminal) is False
+    assert runner._confirm_live("prod", "https://x", input_fn=no_terminal) is False
 
 
 def test_the_bot_gives_alerts_its_settings_at_startup(monkeypatch, tmp_path):
     settings = make_settings(LEDGER_FILE=str(tmp_path / "nba_ledger.sqlite"))
     started = []
     monkeypatch.setattr(alerts, "_settings", None)
-    monkeypatch.setattr(main, "_configure_logging", lambda: None)
-    monkeypatch.setattr(main, "_run_locked", lambda *a, **k: started.append(a))
-    main.run_bot(dry_run=True, settings=settings)
-    assert alerts._settings is settings and main.SETTINGS is settings
+    monkeypatch.setattr(runner, "_configure_logging", lambda: None)
+    monkeypatch.setattr(runner, "_run_locked", lambda *a, **k: started.append(a))
+    runner.run_bot(dry_run=True, settings=settings)
+    assert alerts._settings is settings and state.SETTINGS is settings
     assert started == [(True, "test-key-id", settings.BASE_URL, "prod", "/nonexistent/test-key")]
 
 
 def test_alert_defaults_catch_errors_not_only_critical():
-    assert main.SETTINGS.ALERT_MIN_LEVEL.upper() == "ERROR"
+    assert state.SETTINGS.ALERT_MIN_LEVEL.upper() == "ERROR"
 
 
 def test_malformed_cooldown_env_does_not_crash_config(monkeypatch):
@@ -194,7 +194,7 @@ class _Kalshi(KalshiReadsMixin):
 
 def _real_state(monkeypatch):
     led = Ledger(":memory:")
-    monkeypatch.setattr(main, "LEDGER", led)
+    monkeypatch.setattr(state, "LEDGER", led)
     return led, Portfolio(ledger=led), HighWaterMark(ledger=led)
 
 
@@ -212,7 +212,7 @@ def test_settled_position_is_not_double_counted_in_equity(calls, monkeypatch):
     _age_lots(pf)
     # Game won: Kalshi holds nothing, cash is now $1,007 (payout 100 contracts - $93 cost + $100).
     client = _Kalshi(balance=100_700)
-    main.health_job(client, pf, hw)
+    health.health_job(client, pf, hw)
     assert not pf.has_position("T1")                     # settled lot cleared
     snap = dict(led.conn.execute("SELECT * FROM snapshots").fetchone())
     assert snap["open_cost_cents"] == 0 and snap["equity_cents"] == 100_700
@@ -224,7 +224,7 @@ def test_unsettled_position_is_still_counted(calls, monkeypatch):
     pf.add_position("T1", 93, 100)
     _age_lots(pf)
     client = _Kalshi(balance=90_700, positions=[{"ticker": "T1", "position_fp": "100.00"}])
-    main.health_job(client, pf, hw)
+    health.health_job(client, pf, hw)
     snap = dict(led.conn.execute("SELECT * FROM snapshots").fetchone())
     assert snap["open_cost_cents"] == 9_300 and snap["equity_cents"] == 100_000
 
@@ -232,7 +232,7 @@ def test_unsettled_position_is_still_counted(calls, monkeypatch):
 def test_recent_resting_order_is_not_dropped_by_health_reconcile(calls, monkeypatch):
     led, pf, hw = _real_state(monkeypatch)
     pf.add_position("T1", 93, 100)                       # just placed, no fill yet
-    main.health_job(_Kalshi(balance=90_700), pf, hw)
+    health.health_job(_Kalshi(balance=90_700), pf, hw)
     assert pf.has_position("T1")
 
 
@@ -241,7 +241,7 @@ def test_failed_position_fetch_records_no_equity_and_pings_fail(calls, monkeypat
     pf.add_position("T1", 93, 100)
     _age_lots(pf)
     hw.update(100_000, False)
-    main.health_job(_Kalshi(balance=100_700, positions_error=RuntimeError("api down")), pf, hw)
+    health.health_job(_Kalshi(balance=100_700, positions_error=RuntimeError("api down")), pf, hw)
     assert led.conn.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0] == 0
     assert hw.peak() == 100_000                          # peak untouched
     assert calls["ping"] == ["fail"]

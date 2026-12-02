@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from nba_trading import main
+from nba_trading import cycle, health, planner, records, runner, state
 from nba_trading.tests.fakes import use_settings
 from trader.engine.portfolio import HighWaterMark, Portfolio
 from nba_trading.tests.test_main import FakeScheduler
@@ -57,8 +57,8 @@ def test_high_water_round_trip(db):
 
 def test_schedule_round_trip_and_fired_flags(db, monkeypatch):
     led = Ledger(db)
-    monkeypatch.setattr(main, "LEDGER", led)
-    assert main.load_schedule() == {}
+    monkeypatch.setattr(state, "LEDGER", led)
+    assert records.load_schedule() == {}
     sched = {"date": "2026-10-28", "games": {
         "g1": {"game_id": "g1", "home_team": "BOS", "away_team": "LAL",
                "tip_off_utc": "2026-10-28T23:00:00Z", "trigger_time_utc": "2026-10-28T22:45:00+00:00",
@@ -66,33 +66,33 @@ def test_schedule_round_trip_and_fired_flags(db, monkeypatch):
         "g2": {"game_id": "g2", "home_team": "NYK", "away_team": "MIA",
                "tip_off_utc": "2026-10-29T00:00:00Z", "trigger_time_utc": "2026-10-28T23:45:00+00:00",
                "fired": True}}}
-    main.save_schedule(sched)
-    assert main.load_schedule() == sched
-    assert list(main.load_schedule()["games"]) == ["g1", "g2"]      # order kept
-    main.mark_game_fired("g1")
-    main.mark_game_fired("nope")                                     # unknown id: no-op
-    loaded = main.load_schedule()
+    records.save_schedule(sched)
+    assert records.load_schedule() == sched
+    assert list(records.load_schedule()["games"]) == ["g1", "g2"]      # order kept
+    records.mark_game_fired("g1")
+    records.mark_game_fired("nope")                                     # unknown id: no-op
+    loaded = records.load_schedule()
     assert loaded["games"]["g1"]["fired"] is True
     # an empty day is distinguishable from "nothing saved"
-    main.save_schedule({"date": "2026-10-29", "games": {}})
-    assert main.load_schedule() == {"date": "2026-10-29", "games": {}}
+    records.save_schedule({"date": "2026-10-29", "games": {}})
+    assert records.load_schedule() == {"date": "2026-10-29", "games": {}}
 
 
 def test_setup_daily_schedule_carries_over_fired_flag_via_sqlite(db, monkeypatch):
     led = Ledger(db)
-    monkeypatch.setattr(main, "LEDGER", led)
+    monkeypatch.setattr(state, "LEDGER", led)
     tip = datetime.now(timezone.utc) + timedelta(hours=3)
-    gid = f"{tip.astimezone(main.EASTERN).date().isoformat()}-BOS-LAL"
+    gid = f"{tip.astimezone(planner.EASTERN).date().isoformat()}-BOS-LAL"
     led.replace_schedule({"date": "old", "games": {gid: {"game_id": gid, "fired": True}}})
     game = {"homeTeam": {"teamTricode": "BOS"}, "awayTeam": {"teamTricode": "LAL"},
             "gameTimeUTC": tip.strftime("%Y-%m-%dT%H:%M:%SZ")}
-    monkeypatch.setattr(main.nba_scheduler, "get_schedule", lambda client: [game])
+    monkeypatch.setattr(planner.nba_scheduler, "get_schedule", lambda client: [game])
 
     class C:
         def fetch_nba_markets(self):
             return [{"ticker": "X-BOS"}, {"ticker": "X-LAL"}]
     sched = FakeScheduler()
-    main.setup_daily_schedule(C(), Portfolio(ledger=led), HighWaterMark(ledger=led), sched, False)
+    planner.setup_daily_schedule(C(), Portfolio(ledger=led), HighWaterMark(ledger=led), sched, False)
     assert sched.jobs == []                                    # not registered again
     assert led.get_schedule()["games"][gid]["fired"] is True
     assert led.get_schedule()["date"] == datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -173,34 +173,34 @@ def test_pre_game_job_registered_with_misfire_grace_and_coalesce():
     sched = FakeScheduler()
     trigger = datetime.now(timezone.utc) + timedelta(hours=1)
     game = {"game_id": "g", "home_team": "BOS", "away_team": "LAL"}
-    main._register_job(sched, None, None, None, game, trigger, True)
+    planner._register_job(sched, None, None, None, game, trigger, True)
     kw = sched.jobs[0][1]
-    assert kw["misfire_grace_time"] == main.SETTINGS.PRE_GAME_MISFIRE_GRACE_SECONDS >= 300
+    assert kw["misfire_grace_time"] == state.SETTINGS.PRE_GAME_MISFIRE_GRACE_SECONDS >= 300
     assert kw["coalesce"] is True
 
 
 def test_health_job_registered_with_misfire_grace_and_coalesce():
     sched = FakeScheduler()
-    main._register_health_job(sched, None, None, None)
+    health.register_health_job(sched, None, None, None)
     kw = sched.jobs[0][1]
     assert kw["id"] == "health" and kw["coalesce"] is True
-    assert kw["misfire_grace_time"] == main.SETTINGS.HEALTH_MISFIRE_GRACE_SECONDS > 1
+    assert kw["misfire_grace_time"] == state.SETTINGS.HEALTH_MISFIRE_GRACE_SECONDS > 1
 
 
 def test_schedule_retry_registered_with_misfire_grace(monkeypatch, db):
-    monkeypatch.setattr(main, "LEDGER", Ledger(db))
-    monkeypatch.setattr(main.nba_scheduler, "get_schedule", lambda client: None)
+    monkeypatch.setattr(state, "LEDGER", Ledger(db))
+    monkeypatch.setattr(planner.nba_scheduler, "get_schedule", lambda client: None)
     sched = FakeScheduler()
-    main.setup_daily_schedule(None, None, None, sched, True)
+    planner.setup_daily_schedule(None, None, None, sched, True)
     kw = sched.jobs[0][1]
     assert kw["id"] == "schedule-retry" and kw["coalesce"] is True
-    assert kw["misfire_grace_time"] == main.SETTINGS.SCHEDULE_RETRY_MISFIRE_GRACE_SECONDS > 1
+    assert kw["misfire_grace_time"] == state.SETTINGS.SCHEDULE_RETRY_MISFIRE_GRACE_SECONDS > 1
 
 
 def test_confirm_fill_job_registered_with_misfire_grace(env_live):
     sched = env_live
     (_, kw), = [j for j in sched.jobs if j[1]["id"].startswith("confirm-")]
-    assert kw["misfire_grace_time"] == main.SETTINGS.CONFIRM_FILL_MISFIRE_GRACE_SECONDS > 1
+    assert kw["misfire_grace_time"] == state.SETTINGS.CONFIRM_FILL_MISFIRE_GRACE_SECONDS > 1
     assert kw["coalesce"] is True
 
 
@@ -214,23 +214,23 @@ def env_live(tmp_path, monkeypatch):
     use_settings(monkeypatch, MAX_DRAWDOWN_PCT=50)
     use_settings(monkeypatch, MAX_EXPOSURE_PCT=30)
     use_settings(monkeypatch, KILL_SWITCH_FILE=str(tmp_path / "STOP"))
-    monkeypatch.setattr(main, "mark_game_fired", lambda gid: None)
+    monkeypatch.setattr(records, "mark_game_fired", lambda gid: None)
     tip = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
     game = {"game_id": "g", "home_team": "BOS", "away_team": "LAL", "tip_off_utc": tip}
     sched = FakeScheduler()
-    main.pre_game_job(FakeClient(), Portfolio(), HighWaterMark(), sched, game, dry_run=False)
+    cycle.pre_game_job(FakeClient(), Portfolio(), HighWaterMark(), sched, game, dry_run=False)
     return sched
 
 
 def test_run_bot_refuses_to_start_when_locked_and_never_touches_state(tmp_path, monkeypatch):
     dbp = str(tmp_path / "data" / "l.sqlite")
     use_settings(monkeypatch, LEDGER_FILE=dbp)
-    monkeypatch.setattr(main, "_configure_logging", lambda: None)
-    monkeypatch.setattr(main, "_run_locked", lambda *a, **k: pytest.fail("must not start"))
+    monkeypatch.setattr(runner, "_configure_logging", lambda: None)
+    monkeypatch.setattr(runner, "_run_locked", lambda *a, **k: pytest.fail("must not start"))
     holder = InstanceLock(dbp).acquire()
     try:
         with pytest.raises(SystemExit) as ei:
-            main.run_bot(dry_run=True, settings=main.SETTINGS)
+            runner.run_bot(dry_run=True, settings=state.SETTINGS)
         assert ei.value.code not in (0, None) and "Refusing to start" in str(ei.value.code)
     finally:
         holder.release()
@@ -239,18 +239,18 @@ def test_run_bot_refuses_to_start_when_locked_and_never_touches_state(tmp_path, 
 def test_run_bot_releases_lock_on_exit(tmp_path, monkeypatch):
     dbp = str(tmp_path / "l.sqlite")
     use_settings(monkeypatch, LEDGER_FILE=dbp)
-    monkeypatch.setattr(main, "_configure_logging", lambda: None)
+    monkeypatch.setattr(runner, "_configure_logging", lambda: None)
     calls = []
-    monkeypatch.setattr(main, "_run_locked", lambda *a, **k: calls.append(1))
-    main.run_bot(dry_run=True, settings=main.SETTINGS)
+    monkeypatch.setattr(runner, "_run_locked", lambda *a, **k: calls.append(1))
+    runner.run_bot(dry_run=True, settings=state.SETTINGS)
     assert calls == [1]
     InstanceLock(dbp).acquire().release()        # lock was released
 
     def boom(*a, **k):
         raise RuntimeError("crash")
-    monkeypatch.setattr(main, "_run_locked", boom)
+    monkeypatch.setattr(runner, "_run_locked", boom)
     with pytest.raises(RuntimeError):
-        main.run_bot(dry_run=True, settings=main.SETTINGS)
+        runner.run_bot(dry_run=True, settings=state.SETTINGS)
     InstanceLock(dbp).acquire().release()        # released even on error
 
 
@@ -268,13 +268,13 @@ class SkewClient:
 
 
 def test_skew_constants_are_named_and_sane():
-    assert main.SETTINGS.CLOCK_SKEW_WARN_SECONDS == 2.0
-    assert main.SETTINGS.CLOCK_SKEW_MAX_LIVE_SECONDS == 30.0
+    assert state.SETTINGS.CLOCK_SKEW_WARN_SECONDS == 2.0
+    assert state.SETTINGS.CLOCK_SKEW_MAX_LIVE_SECONDS == 30.0
 
 
 def test_small_skew_is_quiet(caplog):
     with caplog.at_level(logging.WARNING):
-        assert main.check_clock_skew(SkewClient(0.4), dry_run=False) == 0.4
+        assert runner.check_clock_skew(SkewClient(0.4), dry_run=False) == 0.4
     assert caplog.records == []
 
 
@@ -283,29 +283,29 @@ def test_moderate_skew_warns_in_both_modes(skew, caplog):
     for dry in (True, False):
         caplog.clear()
         with caplog.at_level(logging.WARNING):
-            assert main.check_clock_skew(SkewClient(skew), dry_run=dry) == skew
+            assert runner.check_clock_skew(SkewClient(skew), dry_run=dry) == skew
         assert any(r.levelno == logging.WARNING and "off by" in r.message for r in caplog.records)
 
 
 def test_large_skew_refuses_live_start():
     for skew in (31.0, -45.0):
         with pytest.raises(SystemExit, match="Refusing to start"):
-            main.check_clock_skew(SkewClient(skew), dry_run=False)
+            runner.check_clock_skew(SkewClient(skew), dry_run=False)
 
 
 def test_large_skew_only_warns_in_dry_run(caplog):
     with caplog.at_level(logging.WARNING):
-        assert main.check_clock_skew(SkewClient(120.0), dry_run=True) == 120.0
+        assert runner.check_clock_skew(SkewClient(120.0), dry_run=True) == 120.0
     assert any("off by" in r.message for r in caplog.records)
 
 
 def test_skew_exactly_at_live_limit_does_not_refuse():
-    assert main.check_clock_skew(SkewClient(30.0), dry_run=False) == 30.0
+    assert runner.check_clock_skew(SkewClient(30.0), dry_run=False) == 30.0
 
 
 def test_failed_skew_check_warns_and_continues(caplog):
     with caplog.at_level(logging.WARNING):
-        assert main.check_clock_skew(SkewClient(exc=ConnectionError("down")), dry_run=False) is None
+        assert runner.check_clock_skew(SkewClient(exc=ConnectionError("down")), dry_run=False) is None
     assert any("Clock-skew check failed" in r.message for r in caplog.records)
 
 
@@ -317,7 +317,7 @@ def test_main_continues_when_the_measurement_is_unreliable(caplog):
             raise ValueError("clock-skew measurement unreliable: best round trip took 61.0s")
 
     with caplog.at_level(logging.WARNING):
-        assert main.check_clock_skew(C(), dry_run=False) is None
+        assert runner.check_clock_skew(C(), dry_run=False) is None
     assert "continuing" in caplog.text.lower()
 
 

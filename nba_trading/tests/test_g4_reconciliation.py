@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from nba_trading import main
+from nba_trading import cycle, health, orders, planner, runner, settlement, state
 from trader.ledger.write import Ledger
 from nba_trading.tests.fakes import order_dict
 from nba_trading.tests.test_main import FakeClient, FakeScheduler, env  # noqa: F401  (fixtures)
@@ -23,13 +23,13 @@ def coid(env):
 @pytest.fixture()
 def led(monkeypatch):
     ledger = Ledger(":memory:")
-    monkeypatch.setattr(main, "LEDGER", ledger)
-    monkeypatch.setattr(main, "SCHEDULER", None)
+    monkeypatch.setattr(state, "LEDGER", ledger)
+    monkeypatch.setattr(state, "SCHEDULER", None)
     return ledger
 
 
 def run(env, client, attempt=0):
-    main.pre_game_job(client, env["portfolio"], env["high_water"], env["scheduler"], env["game"],
+    cycle.pre_game_job(client, env["portfolio"], env["high_water"], env["scheduler"], env["game"],
                       False, attempt)
 
 
@@ -74,7 +74,7 @@ def test_a_ledger_that_cannot_write_ahead_does_not_block_the_trade(env, monkeypa
     class Broken:
         def __getattr__(self, name):
             raise RuntimeError("disk full")
-    monkeypatch.setattr(main, "LEDGER", Broken())
+    monkeypatch.setattr(state, "LEDGER", Broken())
     client = Client()
     run(env, client)
     assert len(client.order_calls) == 1
@@ -104,7 +104,7 @@ def test_recovered_order_settles_from_kalshi_fills_and_enters_the_pnl(env, led):
     client.fills = [{"fill_id": "f1", "order_id": "oid-77", "ticker": TICKER, "count": 10,
                      "price_cents": 70, "side": "yes", "action": "buy", "fee_cents": 15, "ts": None}]
     client.market_result = "yes"
-    assert main.settle_open_orders(client) == 1
+    assert settlement.settle_open_orders(client) == 1
     (s,) = rows(led, "settlements")
     assert s["source"] == "kalshi_fills" and s["pnl_cents"] == 10 * 30 - 15   # actual price and fee
     # the trade that used to vanish from the live-edge stats is now a settled trade
@@ -152,8 +152,8 @@ def test_an_unconfirmed_order_is_resolved_by_the_health_job_later(env, led, monk
     assert rows(led, "orders")[0]["outcome"] == "unconfirmed"
     client.lookup_error = None                                 # Kalshi is back
     client.by_client_id = {coid(env): order_dict("oid-3", coid(env), TICKER, filled=5, avg_fill_cents=71)}
-    monkeypatch.setattr(main, "SCHEDULER", env["scheduler"])
-    main.health_job(client, env["portfolio"], env["high_water"])
+    monkeypatch.setattr(state, "SCHEDULER", env["scheduler"])
+    health.health_job(client, env["portfolio"], env["high_water"])
     assert rows(led, "orders")[0]["outcome"] == "placed"
     assert len(client.order_calls) == 1
 
@@ -189,7 +189,7 @@ def test_startup_resolves_ambiguous_orders_and_requeues_fill_checks(env, led):  
                            order_id="oid-open", count=5, limit_price=92, outcome="placed")
     client = Client()
     client.by_client_id = {"c-lost": order_dict("oid-lost", "c-lost", TICKER, filled=10, avg_fill_cents=71)}
-    resolved, queued = main.recover_orders(client, env["portfolio"], env["scheduler"])
+    resolved, queued = orders.recover_orders(client, env["portfolio"], env["scheduler"])
     assert resolved == 1 and queued == 2                       # the recovered one + the already-open one
     assert {kw["id"] for kw in fill_checks(env)} == {"confirm-oid-lost", "confirm-oid-open"}
     assert led.get_order_row(pk)["outcome"] == "placed"
@@ -201,7 +201,7 @@ def test_a_fill_check_for_a_game_already_over_runs_promptly(env, led):  # noqa: 
                             tip_off_utc=(datetime.now(timezone.utc) - timedelta(hours=5)).isoformat())
     led.record_order(decision_id=d, ticker=TICKER, client_order_id="c", order_id="oid-old",
                      count=5, limit_price=92, outcome="placed")
-    main.recover_orders(Client(), env["portfolio"], env["scheduler"])
+    orders.recover_orders(Client(), env["portfolio"], env["scheduler"])
     (job,) = fill_checks(env)
     delta = job["trigger"].run_date - datetime.now(timezone.utc)
     assert timedelta(seconds=0) < delta < timedelta(seconds=15)
@@ -211,7 +211,7 @@ def test_startup_recovery_failure_does_not_stop_the_bot(env, led, monkeypatch): 
     class Boom(Client):
         lookup_error = RuntimeError("down")
     led.begin_order(None, TICKER, "c", 5, 71)
-    resolved, queued = main.recover_orders(Boom(), env["portfolio"], env["scheduler"])
+    resolved, queued = orders.recover_orders(Boom(), env["portfolio"], env["scheduler"])
     assert resolved == 0                                       # still unresolved, no exception
 
 
@@ -221,7 +221,7 @@ def test_unknown_nba_position_is_adopted_with_an_alert(env, led):  # noqa: F811
     pf = env["portfolio"]
     c = Client(positions=[{"ticker": "KXNBAGAME-26OCT29ATLCLE-CLE", "position_fp": "20.00",
                            "exposure_cents": 1860}])
-    positions, dropped, adopted = main._sync_positions(c, pf)
+    positions, dropped, adopted = orders.sync_positions(c, pf)
     assert adopted == ["KXNBAGAME-26OCT29ATLCLE-CLE"]
     assert pf.has_position("KXNBAGAME-26OCT29ATLCLE-CLE")
     assert pf._positions["KXNBAGAME-26OCT29ATLCLE-CLE"][0]["price"] == 93      # 1860 / 20
@@ -229,17 +229,17 @@ def test_unknown_nba_position_is_adopted_with_an_alert(env, led):  # noqa: F811
     assert o["outcome"] == "adopted" and o["filled"] == 20
     assert "position_adopted" in kinds(led)
     # idempotent: a second sync adopts nothing and adds no second ledger row
-    assert main._sync_positions(c, pf)[2] == [] and len(rows(led, "orders")) == 1
+    assert orders.sync_positions(c, pf)[2] == [] and len(rows(led, "orders")) == 1
 
 
 def test_non_nba_position_is_reported_not_managed(env, led):  # noqa: F811
-    main._WARNED_FOREIGN.clear()
+    orders._WARNED_FOREIGN.clear()
     pf = env["portfolio"]
     c = Client(positions=[{"ticker": "KXBTC-26-T100K", "position_fp": "5.00", "exposure_cents": 250}])
-    _, _, adopted = main._sync_positions(c, pf)
+    _, _, adopted = orders.sync_positions(c, pf)
     assert adopted == [] and not pf.has_position("KXBTC-26-T100K") and rows(led, "orders") == []
     assert "foreign_position" in kinds(led)
-    main._sync_positions(c, pf)
+    orders.sync_positions(c, pf)
     assert kinds(led).count("foreign_position") == 1           # reported once, not every cycle
 
 
@@ -267,13 +267,13 @@ def test_degraded_equity_does_not_raise_the_drawdown_peak(env, led, monkeypatch)
     c = Client(positions=[{"ticker": "KXNBAGAME-26OCT29AAABBB-AAA", "position_fp": "5.00"}])  # no exposure
     c.get_balance = lambda: 500_000                            # would be a huge "new peak" if trusted
     # adoption gives the position a (worst-case) lot, so cost is known: peak may rise honestly ...
-    main.health_job(c, env["portfolio"], env["high_water"])
+    health.health_job(c, env["portfolio"], env["high_water"])
     assert env["high_water"].peak() >= 100_000
     # ... but a position we can neither cost nor adopt (non-NBA, no exposure) must not move the peak.
     env["high_water"]._peak_cents = 100_000
     c2 = Client(positions=[{"ticker": "KXBTC-26-X", "position_fp": "5.00"}])
     c2.get_balance = lambda: 500_000
-    main.health_job(c2, env["portfolio"], env["high_water"])
+    health.health_job(c2, env["portfolio"], env["high_water"])
     assert env["high_water"].peak() == 100_000
     assert "equity_degraded" in kinds(led)
 
@@ -286,12 +286,12 @@ def test_orphan_nba_fills_are_adopted_so_the_trade_cannot_vanish(env, led):  # n
                 "count": 8, "price_cents": 92, "side": "yes", "action": "buy", "fee_cents": 5, "ts": None},
                {"fill_id": "f2", "order_id": "oid-orphan", "ticker": "KXNBAGAME-26OCT29ATLCLE-CLE",
                 "count": 2, "price_cents": 94, "side": "yes", "action": "buy", "fee_cents": 1, "ts": None}]
-    main.sync_fills(c)
+    settlement.sync_fills(c)
     (o,) = rows(led, "orders")
     assert o["outcome"] == "adopted" and o["order_id"] == "oid-orphan" and o["filled"] == 10
     assert o["avg_fill_cents"] == pytest.approx(92.4)
     assert "order_adopted_from_fills" in kinds(led)
-    main.sync_fills(c)                                         # idempotent
+    settlement.sync_fills(c)                                         # idempotent
     assert len(rows(led, "orders")) == 1 and len(rows(led, "kalshi_fills")) == 2
 
 
@@ -300,7 +300,7 @@ def test_fills_of_an_unresolved_order_are_attributed_to_it_not_adopted_as_a_seco
     c = Client()
     c.fills = [{"fill_id": "f1", "order_id": "oid-x", "ticker": "KXNBAGAME-26OCT29ATLCLE-CLE",
                 "count": 10, "price_cents": 92, "side": "yes", "action": "buy", "fee_cents": 5, "ts": None}]
-    main.sync_fills(c)
+    settlement.sync_fills(c)
     (o,) = rows(led, "orders")                                  # still exactly ONE row for the trade
     assert (o["outcome"], o["order_id"], o["filled"]) == ("placed", "oid-x", 10)
     assert "order_attributed_from_fills" in kinds(led)
@@ -318,7 +318,7 @@ def test_a_fill_sync_failure_pauses_settlement_instead_of_booking_a_partial_pict
         raise RuntimeError("fills endpoint down")
     c.list_fills = boom
     c.market_result = "no"
-    assert main.settle_open_orders(c) == 0                      # waits; does NOT book filled=5
+    assert settlement.settle_open_orders(c) == 0                      # waits; does NOT book filled=5
     assert rows(led, "settlements") == [] and "fill_sync_failed" in kinds(led)
     # once the endpoint is back and the full fills arrive, it settles on the complete picture
     del c.list_fills
@@ -327,7 +327,7 @@ def test_a_fill_sync_failure_pauses_settlement_instead_of_booking_a_partial_pict
                {"fill_id": "f2", "order_id": "oid-1", "ticker": TICKER, "count": 15, "price_cents": 70,
                 "side": "yes", "action": "buy", "fee_cents": 12, "ts": None}]
     c.orders = {"oid-1": order_dict("oid-1", ticker=TICKER, status="executed", filled=20)}
-    assert main.settle_open_orders(c) == 1
+    assert settlement.settle_open_orders(c) == 1
     s = rows(led, "settlements")[0]
     assert s["filled"] == 20 and s["pnl_cents"] == -20 * 70 - 16
 
@@ -341,8 +341,8 @@ def test_a_missed_job_is_reported(led):
         def __init__(self, code, job_id, exception=None):
             self.code, self.job_id, self.exception = code, job_id, exception
 
-    main._on_scheduler_event(Ev(EVENT_JOB_MISSED, "2026-10-29-ATL-CLE"))
-    main._on_scheduler_event(Ev(EVENT_JOB_ERROR, "health", RuntimeError("x")))
+    runner._on_scheduler_event(Ev(EVENT_JOB_MISSED, "2026-10-29-ATL-CLE"))
+    runner._on_scheduler_event(Ev(EVENT_JOB_ERROR, "health", RuntimeError("x")))
     assert kinds(led) == ["job_missed", "job_error"]
 
 
@@ -357,12 +357,12 @@ def test_the_daily_rollover_is_a_wall_clock_cron_job_not_a_sleep(monkeypatch, le
         def add_listener(self, *a, **k): pass
         def add_job(self, func, trigger=None, **k): added.append((func, trigger, k))
 
-    monkeypatch.setattr(main, "BackgroundScheduler", FakeSched)
-    monkeypatch.setattr(main, "recover_orders", lambda *a, **k: (0, 0))
-    monkeypatch.setattr(main, "health_job", lambda *a, **k: None)
-    monkeypatch.setattr(main, "_register_health_job", lambda *a, **k: None)
-    monkeypatch.setattr(main, "setup_daily_schedule", lambda *a, **k: None)
-    monkeypatch.setattr(main.time, "sleep", lambda _: (_ for _ in ()).throw(KeyboardInterrupt()))
+    monkeypatch.setattr(runner, "BackgroundScheduler", FakeSched)
+    monkeypatch.setattr(orders, "recover_orders", lambda *a, **k: (0, 0))
+    monkeypatch.setattr(health, "health_job", lambda *a, **k: None)
+    monkeypatch.setattr(health, "register_health_job", lambda *a, **k: None)
+    monkeypatch.setattr(planner, "setup_daily_schedule", lambda *a, **k: None)
+    monkeypatch.setattr(runner.time, "sleep", lambda _: (_ for _ in ()).throw(KeyboardInterrupt()))
 
     class P:
         def has_any_positions(self): return False
@@ -375,9 +375,9 @@ def test_the_daily_rollover_is_a_wall_clock_cron_job_not_a_sleep(monkeypatch, le
     class C:
         def get_balance(self): return 1000
 
-    main._run_loop(C(), P(), HW(), dry_run=True)
+    runner._run_loop(C(), P(), HW(), dry_run=True)
     (func, trigger, kw), = [a for a in added if a[2].get("id") == "rollover"]
-    assert func is main.setup_daily_schedule and isinstance(trigger, CronTrigger)
+    assert func is planner.setup_daily_schedule and isinstance(trigger, CronTrigger)
     assert kw["misfire_grace_time"] >= 3600 and kw["coalesce"] is True
 
 
@@ -391,12 +391,12 @@ def test_startup_runs_recovery_before_scheduling_anything(monkeypatch, led):
         def add_listener(self, *a, **k): pass
         def add_job(self, *a, **k): order.append("add_job")
 
-    monkeypatch.setattr(main, "BackgroundScheduler", FakeSched)
-    monkeypatch.setattr(main, "recover_orders", lambda *a, **k: order.append("recover") or (0, 0))
-    monkeypatch.setattr(main, "health_job", lambda *a, **k: order.append("health"))
-    monkeypatch.setattr(main, "_register_health_job", lambda *a, **k: None)
-    monkeypatch.setattr(main, "setup_daily_schedule", lambda *a, **k: order.append("schedule"))
-    monkeypatch.setattr(main.time, "sleep", lambda _: (_ for _ in ()).throw(KeyboardInterrupt()))
+    monkeypatch.setattr(runner, "BackgroundScheduler", FakeSched)
+    monkeypatch.setattr(orders, "recover_orders", lambda *a, **k: order.append("recover") or (0, 0))
+    monkeypatch.setattr(health, "health_job", lambda *a, **k: order.append("health"))
+    monkeypatch.setattr(health, "register_health_job", lambda *a, **k: None)
+    monkeypatch.setattr(planner, "setup_daily_schedule", lambda *a, **k: order.append("schedule"))
+    monkeypatch.setattr(runner.time, "sleep", lambda _: (_ for _ in ()).throw(KeyboardInterrupt()))
 
     class P:
         def has_any_positions(self): return False
@@ -409,5 +409,5 @@ def test_startup_runs_recovery_before_scheduling_anything(monkeypatch, led):
     class C:
         def get_balance(self): return 1000
 
-    main._run_loop(C(), P(), HW(), dry_run=True)
+    runner._run_loop(C(), P(), HW(), dry_run=True)
     assert order[:3] == ["recover", "health", "schedule"]

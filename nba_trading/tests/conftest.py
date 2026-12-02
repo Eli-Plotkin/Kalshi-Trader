@@ -12,8 +12,8 @@ def _bot_settings(monkeypatch):
     One exception: the bot pauses a few seconds before looking up an order whose POST timed out.
     That is real behaviour in production but would add seconds to every timeout test; tests that
     care about the pause set it explicitly (see test_review_fixes.py::test_F4_the_first_lookup_waits...)."""
-    from nba_trading import main
-    monkeypatch.setattr(main, "SETTINGS", make_settings(ORDER_LOOKUP_DELAY_SECONDS=0))
+    from nba_trading import state
+    monkeypatch.setattr(state, "SETTINGS", make_settings(ORDER_LOOKUP_DELAY_SECONDS=0))
 
 
 @pytest.fixture(autouse=True)

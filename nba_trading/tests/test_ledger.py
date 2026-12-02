@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from nba_trading import main
+from nba_trading import orders, settlement, state
 from nba_trading.tests.fakes import use_settings
 from nba_trading.tests.test_main import FakeClient, _run, env  # noqa: F401  (fixtures)
 from trader.ledger.tests.test_ledger import _rows, led  # noqa: F401  (led is a fixture)
@@ -12,7 +12,7 @@ from trader.ledger.tests.test_ledger import _rows, led  # noqa: F401  (led is a 
 
 @pytest.fixture()
 def ledger(led, monkeypatch):
-    monkeypatch.setattr(main, "LEDGER", led)
+    monkeypatch.setattr(state, "LEDGER", led)
     return led
 
 
@@ -59,7 +59,7 @@ def test_ledger_write_failure_never_blocks_trading(env, monkeypatch):  # noqa: F
     class Broken:
         def __getattr__(self, name):
             raise RuntimeError("disk full")
-    monkeypatch.setattr(main, "LEDGER", Broken())
+    monkeypatch.setattr(state, "LEDGER", Broken())
     client = FakeClient()
     _run(env, client, dry_run=False)
     assert len(client.order_calls) == 1
@@ -81,14 +81,14 @@ def test_confirm_fill_updates_ledger_and_settlement_uses_kalshi_fills(env, ledge
         def get_market(self, ticker):
             return {"result": "yes"}
 
-    main.confirm_fill_job(C(), env["portfolio"], "KXNBA-G1-BOS", "oid-1", count)
+    orders.confirm_fill_job(C(), env["portfolio"], "KXNBA-G1-BOS", "oid-1", count)
     assert _rows(ledger, "orders")[0]["filled"] == count
-    assert main.settle_open_orders(C()) == 1
+    assert settlement.settle_open_orders(C()) == 1
     s = _rows(ledger, "settlements")[0]
     assert s["result"] == "yes" and s["filled"] == count and s["source"] == "kalshi_fills"
     assert s["pnl_cents"] == count * (100 - 70) - 12            # ACTUAL price and fee, not the limit
     assert s["avg_entry_cents"] == 70
-    assert main.settle_open_orders(C()) == 0                    # idempotent
+    assert settlement.settle_open_orders(C()) == 0                    # idempotent
 
 
 def test_settlement_waits_for_unresolved_market(env, ledger):  # noqa: F811
@@ -99,7 +99,7 @@ def test_settlement_waits_for_unresolved_market(env, ledger):  # noqa: F811
         def get_market(self, ticker):
             return {"result": ""}
 
-    assert main.settle_open_orders(C()) == 0
+    assert settlement.settle_open_orders(C()) == 0
     assert _rows(ledger, "settlements") == []
 
 
@@ -115,7 +115,7 @@ def test_settlement_never_books_an_unconfirmed_zero_fill_as_a_non_trade(env, led
         def get_market(self, ticker):
             return {"result": "yes"}
 
-    assert main.settle_open_orders(C()) == 0
+    assert settlement.settle_open_orders(C()) == 0
     assert _rows(ledger, "settlements") == []
 
 
@@ -129,7 +129,7 @@ def test_settlement_books_a_confirmed_unfilled_order_as_zero(env, ledger):  # no
         def get_market(self, ticker):
             return {"result": "yes"}
 
-    assert main.settle_open_orders(C()) == 1
+    assert settlement.settle_open_orders(C()) == 1
     s = _rows(ledger, "settlements")[0]
     assert s["filled"] == 0 and s["pnl_cents"] == 0
 
@@ -156,9 +156,9 @@ def test_settle_paper_trades_end_to_end(env, ledger, monkeypatch):  # noqa: F811
             return {"result": self.result}
 
     m = Market()
-    assert main.settle_paper_trades(m) == 0                               # game not over yet
+    assert settlement.settle_paper_trades(m) == 0                               # game not over yet
     m.result = "yes"
-    assert main.settle_paper_trades(m) == 1
+    assert settlement.settle_paper_trades(m) == 1
     row = dict(ledger.conn.execute("SELECT * FROM paper_trades").fetchone())
     assert row["entry_cents"] == 71 and row["result"] == "yes" and row["pnl_cents"] > 0
-    assert main.settle_paper_trades(m) == 0                               # idempotent
+    assert settlement.settle_paper_trades(m) == 0                               # idempotent

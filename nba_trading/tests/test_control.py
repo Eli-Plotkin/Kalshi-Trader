@@ -1,4 +1,4 @@
-"""Remote pause: the bot side (main.kill_switch_active, the poller wiring and the admin CLI).
+"""Remote pause: the bot side (killswitch.kill_switch_active, the poller wiring and the admin CLI).
 
 Everything uses an in-memory fake store and an injected clock: no network, no sleeping."""
 
@@ -10,7 +10,7 @@ import os
 
 import pytest
 
-from nba_trading import control, main
+from nba_trading import control, cycle, killswitch, state
 from nba_trading.replication import store as replicate
 from nba_trading.tests.fakes import use_kill_switch, use_settings
 from nba_trading.tests.test_main import FakeClient, FakeScheduler, env  # noqa: F401  (fixtures)
@@ -23,9 +23,9 @@ from trader.ledger.write import Ledger
 def _latch_in_tmp(tmp_path, monkeypatch):
     """The poller now WRITES the local kill-switch file: never let a test touch the repo's STOP_TRADING."""
     use_kill_switch(monkeypatch, str(tmp_path / "STOP_TRADING"))
-    monkeypatch.setattr(main, "CONTROL_POLLER", None)
-    monkeypatch.setattr(main, "CONTROL_BUILD_FAILED", False)
-    monkeypatch.setattr(main, "DRY_RUN", True)
+    monkeypatch.setattr(state, "CONTROL_POLLER", None)
+    monkeypatch.setattr(state, "CONTROL_BUILD_FAILED", False)
+    monkeypatch.setattr(state, "DRY_RUN", True)
 
 
 # ---------------------------------------------------------------- kill_switch_active
@@ -43,27 +43,27 @@ def test_kill_switch_active_combinations(tmp_path, monkeypatch, local, remote, e
     use_kill_switch(monkeypatch, str(f))
     if local:
         f.write_text("")
-    monkeypatch.setattr(main, "CONTROL_POLLER", FakePoller(remote))
-    assert main.kill_switch_active() is expected
+    monkeypatch.setattr(state, "CONTROL_POLLER", FakePoller(remote))
+    assert killswitch.kill_switch_active() is expected
 
 
 def test_kill_switch_active_without_a_poller(tmp_path, monkeypatch):
     f = tmp_path / "STOP_TRADING"
     use_kill_switch(monkeypatch, str(f))
-    monkeypatch.setattr(main, "CONTROL_POLLER", None)
-    assert main.kill_switch_active() is False
+    monkeypatch.setattr(state, "CONTROL_POLLER", None)
+    assert killswitch.kill_switch_active() is False
     f.write_text("")
-    assert main.kill_switch_active() is True
+    assert killswitch.kill_switch_active() is True
 
 
 # ---------------------------------------------------------------- pre_game_job under a remote pause
 
 def test_remote_pause_blocks_order_and_is_final_in_live_mode(env, monkeypatch):  # noqa: F811
     led = Ledger(":memory:")
-    monkeypatch.setattr(main, "LEDGER", led)
-    monkeypatch.setattr(main, "CONTROL_POLLER", FakePoller(True))
+    monkeypatch.setattr(state, "LEDGER", led)
+    monkeypatch.setattr(state, "CONTROL_POLLER", FakePoller(True))
     client = FakeClient()
-    main.pre_game_job(client, env["portfolio"], env["high_water"], env["scheduler"],
+    cycle.pre_game_job(client, env["portfolio"], env["high_water"], env["scheduler"],
                       env["game"], dry_run=False)
     assert client.order_calls == []
     assert env["scheduler"].jobs == []                       # no retry, no fill check
@@ -74,19 +74,19 @@ def test_remote_pause_blocks_order_and_is_final_in_live_mode(env, monkeypatch): 
 
 def test_remote_pause_in_dry_run_records_skip_and_does_not_mark_fired(env, monkeypatch):  # noqa: F811
     led = Ledger(":memory:")
-    monkeypatch.setattr(main, "LEDGER", led)
-    monkeypatch.setattr(main, "CONTROL_POLLER", FakePoller(True))
+    monkeypatch.setattr(state, "LEDGER", led)
+    monkeypatch.setattr(state, "CONTROL_POLLER", FakePoller(True))
     client = FakeClient()
-    main.pre_game_job(client, env["portfolio"], env["high_water"], env["scheduler"],
+    cycle.pre_game_job(client, env["portfolio"], env["high_water"], env["scheduler"],
                       env["game"], dry_run=True)
     assert client.order_calls == [] and env["scheduler"].jobs == [] and env["fired"] == []
     assert led.conn.execute("SELECT reason FROM decisions").fetchone()["reason"] == "kill_switch"
 
 
 def test_not_paused_still_trades(env, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(main, "CONTROL_POLLER", FakePoller(False))
+    monkeypatch.setattr(state, "CONTROL_POLLER", FakePoller(False))
     client = FakeClient()
-    main.pre_game_job(client, env["portfolio"], env["high_water"], env["scheduler"],
+    cycle.pre_game_job(client, env["portfolio"], env["high_water"], env["scheduler"],
                       env["game"], dry_run=False)
     assert len(client.order_calls) == 1
 
@@ -94,22 +94,22 @@ def test_not_paused_still_trades(env, monkeypatch):  # noqa: F811
 # ---------------------------------------------------------------- bot wiring
 
 def test_start_control_poller_is_noop_without_a_store(monkeypatch):
-    monkeypatch.setattr(main, "CONTROL_POLLER", None)
+    monkeypatch.setattr(state, "CONTROL_POLLER", None)
     monkeypatch.setattr(replicate, "build_store", lambda: None)
-    main._start_control_poller()
-    assert main.CONTROL_POLLER is None and _poller_threads() == []
+    killswitch.start_control_poller()
+    assert state.CONTROL_POLLER is None and _poller_threads() == []
 
 
 def test_start_control_poller_failure_is_an_error_event_not_a_crash(monkeypatch):
     led = Ledger(":memory:")
-    monkeypatch.setattr(main, "LEDGER", led)
-    monkeypatch.setattr(main, "CONTROL_POLLER", None)
+    monkeypatch.setattr(state, "LEDGER", led)
+    monkeypatch.setattr(state, "CONTROL_POLLER", None)
 
     def boom():
         raise RuntimeError("bad credentials")
     monkeypatch.setattr(replicate, "build_store", boom)
-    main._start_control_poller()                             # must not raise
-    assert main.CONTROL_POLLER is None
+    killswitch.start_control_poller()                             # must not raise
+    assert state.CONTROL_POLLER is None
     ev = led.conn.execute("SELECT level, kind FROM events").fetchall()
     assert [(e["level"], e["kind"]) for e in ev] == [("ERROR", "control_unavailable")]
 
@@ -117,45 +117,45 @@ def test_start_control_poller_failure_is_an_error_event_not_a_crash(monkeypatch)
 def test_start_and_stop_control_poller_with_a_store(monkeypatch):
     s = FakeStore()
     request_pause(s, by="dash")
-    monkeypatch.setattr(main, "CONTROL_POLLER", None)
+    monkeypatch.setattr(state, "CONTROL_POLLER", None)
     monkeypatch.setattr(replicate, "build_store", lambda: s)
     use_settings(monkeypatch, CONTROL_POLL_SECONDS=3600)
-    main._start_control_poller()
-    assert isinstance(main.CONTROL_POLLER, ControlPoller) and len(_poller_threads()) == 1
-    main._stop_control_poller()
-    assert main.CONTROL_POLLER is None and _poller_threads() == []
+    killswitch.start_control_poller()
+    assert isinstance(state.CONTROL_POLLER, ControlPoller) and len(_poller_threads()) == 1
+    killswitch.stop_control_poller()
+    assert state.CONTROL_POLLER is None and _poller_threads() == []
 
 
 def test_config_defaults():
-    assert main.SETTINGS.CONTROL_POLL_SECONDS == 30 and main.SETTINGS.CONTROL_ALERT_AFTER_SECONDS == 300
+    assert state.SETTINGS.CONTROL_POLL_SECONDS == 30 and state.SETTINGS.CONTROL_ALERT_AFTER_SECONDS == 300
 
 
 def test_frontend_credential_cannot_resume_the_bot_end_to_end():
     """The owner pauses; an attacker holding the frontend credential writes paused:false, deletes the
     key and corrupts it. The bot stays paused through all of it (the latch)."""
     s = FakeStore()
-    p = ControlPoller(s, main.SETTINGS.KILL_SWITCH_FILE, interval=999)
-    main.CONTROL_POLLER = p
+    p = ControlPoller(s, state.SETTINGS.KILL_SWITCH_FILE, interval=999)
+    state.CONTROL_POLLER = p
     request_pause(s, by="dashboard", reason="owner sees a problem")
     p.poll_once()
-    assert p.remote_paused and main.kill_switch_active()
+    assert p.remote_paused and killswitch.kill_switch_active()
     s.data[KEY] = json.dumps({"paused": False}).encode()
     p.poll_once()
-    assert main.kill_switch_active() and os.path.exists(main.SETTINGS.KILL_SWITCH_FILE)
+    assert killswitch.kill_switch_active() and os.path.exists(state.SETTINGS.KILL_SWITCH_FILE)
     s.data.pop(KEY)
     p.poll_once()
-    assert main.kill_switch_active()
+    assert killswitch.kill_switch_active()
     s.data[KEY] = b"{garbage"
     p.poll_once()
-    assert main.kill_switch_active()
+    assert killswitch.kill_switch_active()
     s.data[KEY] = b'{"paused": false, "pad": "' + b"A" * 100_000 + b'"}'
     p.poll_once()
-    assert main.kill_switch_active() and "too large" in p.last_error
+    assert killswitch.kill_switch_active() and "too large" in p.last_error
     # and a fresh process (restart) is still paused with the bucket empty or down
-    p2 = ControlPoller(FakeStore(), main.SETTINGS.KILL_SWITCH_FILE, interval=999)
-    main.CONTROL_POLLER = p2
+    p2 = ControlPoller(FakeStore(), state.SETTINGS.KILL_SWITCH_FILE, interval=999)
+    state.CONTROL_POLLER = p2
     p2.poll_once()
-    assert main.kill_switch_active()
+    assert killswitch.kill_switch_active()
 
 
 def _cli(argv, store, monkeypatch):

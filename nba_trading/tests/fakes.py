@@ -67,8 +67,8 @@ def make_settings(**changes):
 
 def use_settings(monkeypatch, **changes):
     """Change some of the running bot's settings for one test (settings are immutable: replace them)."""
-    from nba_trading import main
-    monkeypatch.setattr(main, "SETTINGS", dataclasses.replace(main.SETTINGS, **changes))
+    from nba_trading import state
+    monkeypatch.setattr(state, "SETTINGS", dataclasses.replace(state.SETTINGS, **changes))
 
 
 def use_kill_switch(monkeypatch, path):

@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from nba_trading import main
+from nba_trading import cycle, records, state
 from nba_trading.tests.fakes import use_settings
 from trader.ledger.write import Ledger
 from trader.engine.portfolio import HighWaterMark, Portfolio
@@ -63,15 +63,15 @@ def world(tmp_path, monkeypatch):
     use_settings(monkeypatch, MAX_DRAWDOWN_PCT=50)
     use_settings(monkeypatch, MAX_EXPOSURE_PCT=25)
     use_settings(monkeypatch, KILL_SWITCH_FILE=str(tmp_path / "STOP_TRADING"))
-    monkeypatch.setattr(main, "mark_game_fired", lambda gid: None)
+    monkeypatch.setattr(records, "mark_game_fired", lambda gid: None)
     led = Ledger(":memory:")
-    monkeypatch.setattr(main, "LEDGER", led)
+    monkeypatch.setattr(state, "LEDGER", led)
     return {"portfolio": Portfolio(ledger=led), "high_water": HighWaterMark(ledger=led),
             "scheduler": FakeScheduler(), "ledger": led}
 
 
 def _fire_together(world, client, games):
-    threads = [threading.Thread(target=main.pre_game_job,
+    threads = [threading.Thread(target=cycle.pre_game_job,
                                 args=(client, world["portfolio"], world["high_water"],
                                       world["scheduler"], g, False))
                for g in games]
@@ -89,8 +89,8 @@ def test_simultaneous_games_cannot_exceed_the_exposure_cap(world):
     open_cost = world["portfolio"].open_cost_cents()
     equity = 100_000 + open_cost
     assert len(client.order_calls) == 2                      # both still trade (second is sized down)
-    assert open_cost <= main.SETTINGS.MAX_EXPOSURE_PCT / 100 * equity + 1, (
-        f"exposure {open_cost / equity:.1%} exceeds the {main.SETTINGS.MAX_EXPOSURE_PCT}% cap")
+    assert open_cost <= state.SETTINGS.MAX_EXPOSURE_PCT / 100 * equity + 1, (
+        f"exposure {open_cost / equity:.1%} exceeds the {state.SETTINGS.MAX_EXPOSURE_PCT}% cap")
     sizes = sorted(c["count"] for c in client.order_calls)
     assert sizes[0] < sizes[1]                               # the later game saw the earlier order
 
@@ -100,11 +100,11 @@ def test_without_serialisation_the_same_scenario_breaks_the_cap(world, monkeypat
     class NoLock:
         def acquire(self, timeout=None): return True
         def release(self): pass
-    monkeypatch.setattr(main, "_TRADE_LOCK", NoLock())
+    monkeypatch.setattr(state, "TRADE_LOCK", NoLock())
     client = TwoGameClient()
     _fire_together(world, client, _games())
     open_cost = world["portfolio"].open_cost_cents()
-    assert open_cost > main.SETTINGS.MAX_EXPOSURE_PCT / 100 * (100_000 + open_cost)
+    assert open_cost > state.SETTINGS.MAX_EXPOSURE_PCT / 100 * (100_000 + open_cost)
 
 
 def test_second_game_is_not_skipped_just_because_the_first_holds_the_lock(world):
@@ -118,8 +118,8 @@ def test_lock_timeout_is_a_retryable_skip_not_a_trade(world, monkeypatch):
     use_settings(monkeypatch, TRADE_LOCK_TIMEOUT_SECONDS=0.05)
     client = TwoGameClient()
     game = _games()[0]
-    with main._TRADE_LOCK:                                   # another game "holds" the lock
-        main.pre_game_job(client, world["portfolio"], world["high_water"], world["scheduler"],
+    with state.TRADE_LOCK:                                   # another game "holds" the lock
+        cycle.pre_game_job(client, world["portfolio"], world["high_water"], world["scheduler"],
                           game, False)
     assert client.order_calls == []
     assert len(world["scheduler"].jobs) == 1                 # retry queued
@@ -130,12 +130,12 @@ def test_lock_timeout_is_a_retryable_skip_not_a_trade(world, monkeypatch):
 def test_lock_is_released_when_evaluation_raises(world, monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("kaboom")
-    monkeypatch.setattr(main, "_pre_game_body", boom)
+    monkeypatch.setattr(cycle, "_pre_game_body", boom)
     with pytest.raises(RuntimeError):
-        main.pre_game_job(TwoGameClient(), world["portfolio"], world["high_water"],
+        cycle.pre_game_job(TwoGameClient(), world["portfolio"], world["high_water"],
                           world["scheduler"], _games()[0], False)
-    assert main._TRADE_LOCK.acquire(blocking=False)          # not left locked forever
-    main._TRADE_LOCK.release()
+    assert state.TRADE_LOCK.acquire(blocking=False)          # not left locked forever
+    state.TRADE_LOCK.release()
 
 
 def test_portfolio_survives_concurrent_readers_and_writers():

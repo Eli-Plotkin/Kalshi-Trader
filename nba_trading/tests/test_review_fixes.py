@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from nba_trading import main
+from nba_trading import cycle, health, orders, settlement, state
 from nba_trading.tests.fakes import use_settings
 from trader.ledger.write import Ledger
 from nba_trading.tests.fakes import order_dict
@@ -24,11 +24,12 @@ TICK = "KXNBA-G1-BOS"                    # the ticker FakeClient's orderbook use
 @pytest.fixture()
 def led(monkeypatch):
     ledger = Ledger(":memory:")
-    monkeypatch.setattr(main, "LEDGER", ledger)
-    monkeypatch.setattr(main, "SCHEDULER", None)
+    monkeypatch.setattr(state, "LEDGER", ledger)
+    monkeypatch.setattr(state, "SCHEDULER", None)
     use_settings(monkeypatch, ORDER_LOOKUP_DELAY_SECONDS=0)
-    for name in ("_WARNED_FOREIGN", "_SETTLE_STUCK_REPORTED", "_DUP_REPORTED"):
-        getattr(main, name, set()).clear()          # tolerant: lets this file run against pre-fix code
+    for module, name in ((orders, "_WARNED_FOREIGN"), (settlement, "_SETTLE_STUCK_REPORTED"),
+                         (settlement, "_DUP_REPORTED")):
+        getattr(module, name, set()).clear()        # tolerant: lets this file run against pre-fix code
     return ledger
 
 
@@ -57,7 +58,7 @@ def coid(env, ticker=TICK):
 
 
 def run(env, client):
-    main.pre_game_job(client, env["portfolio"], env["high_water"], env["scheduler"], env["game"], False, 0)
+    cycle.pre_game_job(client, env["portfolio"], env["high_water"], env["scheduler"], env["game"], False, 0)
 
 
 # ====================================================================== F1: one trade, one row
@@ -65,11 +66,11 @@ def run(env, client):
 def test_F1_position_and_fills_for_an_unknown_trade_make_one_row_and_one_settlement(env, led):  # noqa: F811
     c = Client(positions=[{"ticker": NBA, "position_fp": "10.00", "exposure_cents": 920}])
     c.fills = [fill("f1", "oid-X", NBA, 10, 92, 6)]
-    main.health_job(c, env["portfolio"], env["high_water"])
+    health.health_job(c, env["portfolio"], env["high_water"])
     (o,) = rows(led, "orders")                                  # was 2 rows
     assert (o["outcome"], o["order_id"]) == ("adopted", "oid-X")     # position row got the real id
     c.market_result, c.positions = "yes", []
-    main.health_job(c, env["portfolio"], env["high_water"])
+    health.health_job(c, env["portfolio"], env["high_water"])
     (s,) = rows(led, "settlements")                             # was 2 settlements (pnl 148 vs true 74)
     assert s["pnl_cents"] == 10 * 8 - 6 and s["source"] == "kalshi_fills"
 
@@ -80,14 +81,14 @@ def test_F1_double_booked_rows_are_never_settled_and_are_reported(env, led):  # 
     c = Client()
     c.fills = [fill("f1", "oid-X", NBA, 10, 92, 6)]
     c.market_result = "yes"
-    assert main.settle_open_orders(c) == 0
+    assert settlement.settle_open_orders(c) == 0
     assert rows(led, "settlements") == [] and "duplicate_ledger_rows" in kinds(led)
 
 
 # ====================================================================== F2: unresolved + position
 
 def test_F2_an_unconfirmed_order_that_fills_is_not_also_adopted(env, led, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(main, "NBA_SERIES_PREFIX", "KXNBA-")
+    monkeypatch.setattr(orders, "NBA_SERIES_PREFIX", "KXNBA-")
     c = Client(order_result=None)
     c.lookup_error = RuntimeError("503")                        # POST timed out AND lookup failed
     run(env, c)
@@ -95,28 +96,28 @@ def test_F2_an_unconfirmed_order_that_fills_is_not_also_adopted(env, led, monkey
     c.lookup_error = None                                       # Kalshi recovers; the order had filled
     c.by_client_id = {coid(env): order_dict("oid-9", coid(env), TICK, filled=10, avg_fill_cents=70)}
     c.positions = [{"ticker": TICK, "position_fp": "10.00", "exposure_cents": 700}]
-    main.health_job(c, env["portfolio"], env["high_water"])
+    health.health_job(c, env["portfolio"], env["high_water"])
     (o,) = rows(led, "orders")                                  # was 2 rows
     assert (o["outcome"], o["order_id"]) == ("placed", "oid-9")
     c.fills, c.market_result, c.positions = [fill("f1", "oid-9", TICK, 10, 70, 15)], "no", []
     c.orders = {"oid-9": order_dict("oid-9", ticker=TICK, status="executed", filled=10)}
-    main.health_job(c, env["portfolio"], env["high_water"])
+    health.health_job(c, env["portfolio"], env["high_water"])
     (s,) = rows(led, "settlements")                             # was -1430 vs true -715
     assert s["pnl_cents"] == -10 * 70 - 15
 
 
 def test_F2_position_for_an_order_the_lookup_still_cannot_find_is_carried_not_adopted(env, led, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(main, "NBA_SERIES_PREFIX", "KXNBA-")
+    monkeypatch.setattr(orders, "NBA_SERIES_PREFIX", "KXNBA-")
     c = Client(order_result=None)
     c.lookup_error = RuntimeError("503")
     run(env, c)
     c.positions = [{"ticker": TICK, "position_fp": "10.00", "exposure_cents": 700}]
-    main.health_job(c, env["portfolio"], env["high_water"])      # lookup still failing
+    health.health_job(c, env["portfolio"], env["high_water"])      # lookup still failing
     assert len(rows(led, "orders")) == 1 and rows(led, "orders")[0]["outcome"] == "unconfirmed"
     assert env["portfolio"].has_position(TICK) and "position_without_order" in kinds(led)
     # when the fills sync they are attributed to that same row
     c.fills = [fill("f1", "oid-9", TICK, 10, 70, 15)]
-    main.sync_fills(c)
+    settlement.sync_fills(c)
     (o,) = rows(led, "orders")
     assert (o["outcome"], o["order_id"]) == ("placed", "oid-9")
 
@@ -124,7 +125,7 @@ def test_F2_position_for_an_order_the_lookup_still_cannot_find_is_carried_not_ad
 # ====================================================================== F3: in-flight POST vs health job
 
 def test_F3_health_job_never_resolves_an_order_whose_post_is_in_flight(env, led, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(main, "HEALTH_LOCK_TIMEOUT_SECONDS", 0.2)
+    monkeypatch.setattr(health, "HEALTH_LOCK_TIMEOUT_SECONDS", 0.2)
     in_post, release = threading.Event(), threading.Event()
 
     class Slow(Client):
@@ -136,11 +137,11 @@ def test_F3_health_job_never_resolves_an_order_whose_post_is_in_flight(env, led,
             return {"order_id": "oid-L", "status": "resting"}
 
     c = Slow()
-    t = threading.Thread(target=main.pre_game_job,
+    t = threading.Thread(target=cycle.pre_game_job,
                          args=(c, env["portfolio"], env["high_water"], env["scheduler"], env["game"], False, 0))
     t.start()
     assert in_post.wait(5)
-    main.health_job(c, env["portfolio"], env["high_water"])      # concurrent health cycle: must stay out
+    health.health_job(c, env["portfolio"], env["high_water"])      # concurrent health cycle: must stay out
     release.set()
     t.join(5)
     (o,) = rows(led, "orders")
@@ -168,7 +169,7 @@ def test_F4_a_late_appearing_order_upgrades_not_found_and_is_never_resent(env, l
     run(env, c)
     assert rows(led, "orders")[0]["outcome"] == "not_found"
     c.by_client_id = {coid(env): order_dict("oid-late", coid(env), TICK, filled=5, avg_fill_cents=71)}
-    main.health_job(c, env["portfolio"], env["high_water"])      # next health cycle re-checks
+    health.health_job(c, env["portfolio"], env["high_water"])      # next health cycle re-checks
     (o,) = rows(led, "orders")
     assert (o["outcome"], o["order_id"], o["filled"]) == ("placed", "oid-late", 5)
     assert env["portfolio"].has_position(TICK)
@@ -180,7 +181,7 @@ def test_F4_not_found_is_rechecked_quietly_and_expires(env, led):  # noqa: F811
     run(env, c)
     n_alerts = kinds(led).count("order_not_found")
     for _ in range(3):
-        main.health_job(c, env["portfolio"], env["high_water"])
+        health.health_job(c, env["portfolio"], env["high_water"])
     assert kinds(led).count("order_not_found") == n_alerts      # no alert spam on re-checks
     led.conn.execute("UPDATE orders SET ts = '2000-01-01T00:00:00+00:00'")   # ancient
     assert led.provisional_not_found_orders(48) == []           # stops re-checking eventually
@@ -189,7 +190,7 @@ def test_F4_not_found_is_rechecked_quietly_and_expires(env, led):  # noqa: F811
 def test_F4_the_first_lookup_waits_for_a_slow_post_to_land(env, led, monkeypatch):  # noqa: F811
     use_settings(monkeypatch, ORDER_LOOKUP_DELAY_SECONDS=3)
     slept = []
-    monkeypatch.setattr(main.time, "sleep", lambda s: slept.append(s))
+    monkeypatch.setattr(cycle.time, "sleep", lambda s: slept.append(s))
     run(env, Client(order_result=None))
     assert slept == [3]
     slept.clear()
@@ -205,7 +206,7 @@ def test_F5_a_fill_check_only_drops_its_own_lot_not_other_games_resting_orders(e
     pf.add_position("KXNBA-A-BOS", 92, 50)                       # game A: expired unfilled at tip
     c = Client()
     c.orders = {"oid-A": order_dict("oid-A", None, "KXNBA-A-BOS", filled=0, status="canceled")}
-    main.confirm_fill_job(c, pf, "KXNBA-A-BOS", "oid-A", 50)
+    orders.confirm_fill_job(c, pf, "KXNBA-A-BOS", "oid-A", 50)
     assert not pf.has_position("KXNBA-A-BOS")                    # its own: dropped
     assert pf.has_position("KXNBA-B-NYK")                        # was dropped before the fix
     assert pf.exposure_cents({})[0] == 92 * 50
@@ -228,7 +229,7 @@ def test_F6_settlement_waits_when_stored_fills_are_short_of_what_the_order_fille
     c.orders = {"oid-1": order_dict("oid-1", ticker=NBA, status="executed", filled=20)}
     c.fills = [fill("f1", "oid-1", NBA, 5, 70, 4)]               # the other 15 not reported yet
     c.market_result = "yes"
-    assert main.settle_open_orders(c) == 0
+    assert settlement.settle_open_orders(c) == 0
     assert rows(led, "settlements") == []
 
 
@@ -241,7 +242,7 @@ def test_F7_an_order_that_can_never_settle_raises_one_alert(env, led):  # noqa: 
     c.orders = {"oid-1": order_dict("oid-1", ticker=NBA, status="executed", filled=0)}   # parse gap
     c.market_result = "yes"
     for _ in range(4):                                            # four health cycles
-        assert main.settle_open_orders(c) == 0
+        assert settlement.settle_open_orders(c) == 0
     assert kinds(led).count("settlement_stuck") == 1              # visible, once
 
 
@@ -251,7 +252,7 @@ def test_F7_a_young_order_still_waiting_is_not_an_alarm(env, led):  # noqa: F811
     c = Client()
     c.orders = {"oid-1": order_dict("oid-1", ticker=NBA, status="executed", filled=0)}
     c.market_result = "yes"
-    main.settle_open_orders(c)
+    settlement.settle_open_orders(c)
     assert "settlement_stuck" not in kinds(led)
 
 
@@ -284,14 +285,14 @@ def test_F11_a_fill_with_an_uninterpretable_side_is_refused_not_guessed(env, led
     c.fills = [bad]
     c.orders = {"oid-1": order_dict("oid-1", ticker=NBA, status="executed", filled=10)}
     c.market_result = "yes"
-    assert main.settle_open_orders(c) == 0                       # reported, not crashed, not booked
+    assert settlement.settle_open_orders(c) == 0                       # reported, not crashed, not booked
     assert "settlement_unsupported_fill" in kinds(led)
 
 
 def test_F12_a_dry_run_never_books_manual_or_orphan_fills_into_the_ledger(env, led):  # noqa: F811
     c = Client()
     c.fills = [fill("f1", "oid-manual", NBA, 10, 92, 6)]
-    main.health_job(c, env["portfolio"], env["high_water"], dry_run=True)
+    health.health_job(c, env["portfolio"], env["high_water"], dry_run=True)
     assert rows(led, "orders") == []
     assert len(rows(led, "kalshi_fills")) == 1                   # mirrored, but nothing adopted
 
@@ -299,7 +300,7 @@ def test_F12_a_dry_run_never_books_manual_or_orphan_fills_into_the_ledger(env, l
 def test_F13_one_bad_order_does_not_stop_startup_recovery_of_the_rest(env, led, monkeypatch):  # noqa: F811
     led.begin_order(None, "KXNBA-X", "c-bad", 5, 70)
     led.begin_order(None, TICK, coid(env), 5, 71)
-    real = main._resolve_order
+    real = orders.resolve_order
     calls = []
 
     def flaky(client, portfolio, scheduler, pk, via="lookup", announce_not_found=True):
@@ -308,10 +309,10 @@ def test_F13_one_bad_order_does_not_stop_startup_recovery_of_the_rest(env, led, 
             raise RuntimeError("boom")
         return real(client, portfolio, scheduler, pk, via, announce_not_found)
 
-    monkeypatch.setattr(main, "_resolve_order", flaky)
+    monkeypatch.setattr(orders, "resolve_order", flaky)
     c = Client()
     c.by_client_id = {coid(env): order_dict("oid-2", coid(env), TICK, filled=5, avg_fill_cents=71)}
-    resolved, _ = main.recover_orders(c, env["portfolio"], env["scheduler"])
+    resolved, _ = orders.recover_orders(c, env["portfolio"], env["scheduler"])
     assert len(calls) == 2 and resolved == 1                     # the second row was still recovered
 
 
@@ -322,6 +323,6 @@ def test_degraded_equity_really_leaves_the_peak_alone(env, led):  # noqa: F811
     env["high_water"].update(100_000, False)
     c = Client(positions=[{"ticker": "KXBTC-26-X", "position_fp": "5.00"}])    # no exposure, no lot
     c.get_balance = lambda: 500_000                              # would be a huge "new peak" if trusted
-    main.health_job(c, env["portfolio"], env["high_water"])
+    health.health_job(c, env["portfolio"], env["high_water"])
     assert env["high_water"].peak() == 100_000
     assert "equity_degraded" in kinds(led)

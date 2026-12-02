@@ -1,4 +1,4 @@
-"""Orchestration tests for nba_trading.main.pre_game_job.
+"""Orchestration tests for the pre-game job (nba_trading.cycle.pre_game_job).
 
 Covers the real-money safety properties: dry-run never orders or persists,
 client_order_id is deterministic, the game is marked fired only after the job
@@ -12,7 +12,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from nba_trading import main
+from nba_trading import cycle, orders, planner, records, runner, state
 from nba_trading.tests.fakes import use_settings
 from trader.engine.portfolio import HighWaterMark, Portfolio
 from nba_trading.tests.fakes import KalshiReadsMixin, order_dict
@@ -71,7 +71,7 @@ def env(tmp_path, monkeypatch):
     use_settings(monkeypatch, MAX_EXPOSURE_PCT=30)
     use_settings(monkeypatch, KILL_SWITCH_FILE=str(tmp_path / "STOP_TRADING"))
     fired = []
-    monkeypatch.setattr(main, "mark_game_fired", fired.append)
+    monkeypatch.setattr(records, "mark_game_fired", fired.append)
     tip = (datetime.now(timezone.utc) + timedelta(minutes=15)).isoformat()
     game = {
         "game_id": "2026-10-27-BOS-LAL", "home_team": "BOS", "away_team": "LAL",
@@ -85,7 +85,7 @@ def env(tmp_path, monkeypatch):
 
 
 def _run(env, client, dry_run):
-    main.pre_game_job(client, env["portfolio"], env["high_water"],
+    cycle.pre_game_job(client, env["portfolio"], env["high_water"],
                       env["scheduler"], env["game"], dry_run)
 
 
@@ -100,8 +100,8 @@ def test_dry_run_places_no_order_and_persists_nothing(env):
 
 def test_dry_run_is_the_default():
     import inspect
-    assert inspect.signature(main.pre_game_job).parameters["dry_run"].default is True
-    assert inspect.signature(main.run_bot).parameters["dry_run"].default is True
+    assert inspect.signature(cycle.pre_game_job).parameters["dry_run"].default is True
+    assert inspect.signature(runner.run_bot).parameters["dry_run"].default is True
 
 
 def test_live_order_uses_deterministic_client_order_id(env):
@@ -121,7 +121,7 @@ def test_game_marked_fired_only_after_order_call(env, monkeypatch):
             order.append("order")
             return super().place_limit_order(**kw)
 
-    monkeypatch.setattr(main, "mark_game_fired", lambda gid: order.append("fired"))
+    monkeypatch.setattr(records, "mark_game_fired", lambda gid: order.append("fired"))
     _run(env, Spy(), dry_run=False)
     assert order == ["order", "fired"]
 
@@ -153,7 +153,7 @@ def test_insufficient_funds_records_nothing(env):
 
 def test_duplicate_order_409_is_resolved_by_asking_kalshi_not_by_resending(env, caplog, monkeypatch):
     from trader.ledger.write import Ledger
-    monkeypatch.setattr(main, "LEDGER", Ledger(":memory:"))
+    monkeypatch.setattr(state, "LEDGER", Ledger(":memory:"))
     coid = "nba-2026-10-27-BOS-LAL-KXNBA-G1-BOS"
     client = FakeClient(order_result="DUPLICATE_ORDER")
     client.by_client_id = {coid: order_dict("oid-9", coid, filled=3, avg_fill_cents=71)}
@@ -249,7 +249,7 @@ def test_confirm_fill_never_deletes_a_position_kalshi_still_holds(env):
     env["portfolio"].add_position("T", 92, 5)
     client = _FillClient(order_dict("oid", ticker="T", status="executed", filled=0),
                          positions=[{"ticker": "T", "position_fp": "5.00"}])
-    main.confirm_fill_job(client, env["portfolio"], "T", "oid", 5)
+    orders.confirm_fill_job(client, env["portfolio"], "T", "oid", 5)
     assert env["portfolio"].has_position("T")
 
 
@@ -257,7 +257,7 @@ def test_confirm_fill_drops_an_expired_unfilled_lot(env):
     env["portfolio"].add_position("T", 92, 5)
     env["portfolio"]._positions["T"][0]["time"] -= 7200
     client = _FillClient(order_dict("oid", ticker="T", status="canceled", filled=0), positions=[])
-    main.confirm_fill_job(client, env["portfolio"], "T", "oid", 5)
+    orders.confirm_fill_job(client, env["portfolio"], "T", "oid", 5)
     assert not env["portfolio"].has_position("T")
 
 
@@ -265,33 +265,33 @@ def test_confirm_fill_partial_fill_shrinks_the_lot_to_what_kalshi_holds(env):
     env["portfolio"].add_position("T", 92, 5)
     client = _FillClient(order_dict("oid", ticker="T", status="canceled", filled=3),
                          positions=[{"ticker": "T", "position_fp": "3.00"}])
-    main.confirm_fill_job(client, env["portfolio"], "T", "oid", 5)
+    orders.confirm_fill_job(client, env["portfolio"], "T", "oid", 5)
     assert env["portfolio"]._positions["T"][-1]["qty"] == 3
 
 
 def test_confirm_fill_survives_a_failed_lookup(env, caplog):
     env["portfolio"].add_position("T", 92, 5)
     with caplog.at_level(logging.ERROR):
-        main.confirm_fill_job(_FillClient(error=RuntimeError("api down")), env["portfolio"], "T", "oid", 5)
+        orders.confirm_fill_job(_FillClient(error=RuntimeError("api down")), env["portfolio"], "T", "oid", 5)
     assert env["portfolio"].has_position("T") and "FILL CHECK FAILED" in caplog.text
 
 
 def test_confirm_live_requires_exact_word(capsys):
-    assert main._confirm_live("prod", "https://x", input_fn=lambda _: "LIVE") is True
-    assert main._confirm_live("prod", "https://x", input_fn=lambda _: "live") is False
-    assert main._confirm_live("prod", "https://x", input_fn=lambda _: "") is False
+    assert runner._confirm_live("prod", "https://x", input_fn=lambda _: "LIVE") is True
+    assert runner._confirm_live("prod", "https://x", input_fn=lambda _: "live") is False
+    assert runner._confirm_live("prod", "https://x", input_fn=lambda _: "") is False
 
 
 def test_confirm_live_refuses_when_no_stdin(capsys):
     def eof(_):
         raise EOFError
-    assert main._confirm_live("prod", "https://x", input_fn=eof) is False
+    assert runner._confirm_live("prod", "https://x", input_fn=eof) is False
 
 
 def test_location_attestation_failure_is_recorded_and_not_retried(env, caplog):
     from trader.ledger.write import Ledger
     led = Ledger(":memory:")
-    main.LEDGER = led
+    state.LEDGER = led
     try:
         client = FakeClient(order_result="LOCATION_ATTESTATION")
         _run(env, client, dry_run=False)
@@ -301,7 +301,7 @@ def test_location_attestation_failure_is_recorded_and_not_retried(env, caplog):
         outcomes = [r["outcome"] for r in led.conn.execute("SELECT outcome FROM orders")]
         assert "location_attestation" in kinds and outcomes == ["blocked_location"]
     finally:
-        main.LEDGER = None
+        state.LEDGER = None
 
 
 # --- schedule fetch failure / stable ids ---
@@ -309,10 +309,10 @@ def test_location_attestation_failure_is_recorded_and_not_retried(env, caplog):
 
 def _setup(monkeypatch, tmp_path, games, now=None):
     use_settings(monkeypatch, SCHEDULE_FILE=str(tmp_path / "sched.json"))
-    monkeypatch.setattr(main.nba_scheduler, "get_schedule", lambda client: games)
+    monkeypatch.setattr(planner.nba_scheduler, "get_schedule", lambda client: games)
     saved = {}
-    monkeypatch.setattr(main, "save_schedule", lambda sch: saved.update(sch))
-    monkeypatch.setattr(main, "load_schedule", lambda: {})
+    monkeypatch.setattr(records, "save_schedule", lambda sch: saved.update(sch))
+    monkeypatch.setattr(records, "load_schedule", lambda: {})
 
     class C:
         def fetch_nba_markets(self):
@@ -322,7 +322,7 @@ def _setup(monkeypatch, tmp_path, games, now=None):
 
 def test_failed_schedule_fetch_is_not_saved_as_an_empty_day(env, monkeypatch, tmp_path):
     client, saved = _setup(monkeypatch, tmp_path, games=None)
-    main.setup_daily_schedule(client, env["portfolio"], env["high_water"], env["scheduler"], True)
+    planner.setup_daily_schedule(client, env["portfolio"], env["high_water"], env["scheduler"], True)
     assert saved == {}                                           # nothing persisted
     assert len(env["scheduler"].jobs) == 1                       # retry scheduled
     assert env["scheduler"].jobs[0][1]["id"] == "schedule-retry"
@@ -330,7 +330,7 @@ def test_failed_schedule_fetch_is_not_saved_as_an_empty_day(env, monkeypatch, tm
 
 def test_genuinely_empty_schedule_is_saved(env, monkeypatch, tmp_path):
     client, saved = _setup(monkeypatch, tmp_path, games=[])
-    main.setup_daily_schedule(client, env["portfolio"], env["high_water"], env["scheduler"], True)
+    planner.setup_daily_schedule(client, env["portfolio"], env["high_water"], env["scheduler"], True)
     assert saved["games"] == {} and env["scheduler"].jobs == []
 
 
@@ -340,9 +340,9 @@ def test_game_id_is_stable_across_utc_midnight(env, monkeypatch, tmp_path):
     game = {"homeTeam": {"teamTricode": "BOS"}, "awayTeam": {"teamTricode": "LAL"},
             "gameTimeUTC": tip.strftime("%Y-%m-%dT%H:%M:%SZ")}
     client, saved = _setup(monkeypatch, tmp_path, games=[game])
-    main.setup_daily_schedule(client, env["portfolio"], env["high_water"], env["scheduler"], True)
+    planner.setup_daily_schedule(client, env["portfolio"], env["high_water"], env["scheduler"], True)
     (gid,) = saved["games"]
-    assert gid == f"{tip.astimezone(main.EASTERN).date().isoformat()}-BOS-LAL"
+    assert gid == f"{tip.astimezone(planner.EASTERN).date().isoformat()}-BOS-LAL"
 
 
 def test_already_fired_game_is_not_rescheduled(env, monkeypatch, tmp_path):
@@ -350,9 +350,9 @@ def test_already_fired_game_is_not_rescheduled(env, monkeypatch, tmp_path):
     game = {"homeTeam": {"teamTricode": "BOS"}, "awayTeam": {"teamTricode": "LAL"},
             "gameTimeUTC": tip.strftime("%Y-%m-%dT%H:%M:%SZ")}
     client, saved = _setup(monkeypatch, tmp_path, games=[game])
-    gid = f"{tip.astimezone(main.EASTERN).date().isoformat()}-BOS-LAL"
-    monkeypatch.setattr(main, "load_schedule", lambda: {"date": "old", "games": {gid: {"fired": True}}})
-    main.setup_daily_schedule(client, env["portfolio"], env["high_water"], env["scheduler"], False)
+    gid = f"{tip.astimezone(planner.EASTERN).date().isoformat()}-BOS-LAL"
+    monkeypatch.setattr(records, "load_schedule", lambda: {"date": "old", "games": {gid: {"fired": True}}})
+    planner.setup_daily_schedule(client, env["portfolio"], env["high_water"], env["scheduler"], False)
     assert env["scheduler"].jobs == []                    # not registered again
     assert saved["games"][gid]["fired"] is True           # flag preserved
 
@@ -360,7 +360,7 @@ def test_already_fired_game_is_not_rescheduled(env, monkeypatch, tmp_path):
 def test_in_band_but_unfunded_is_recorded_with_ask_and_zero_size(env, monkeypatch):
     from trader.ledger.write import Ledger
     led = Ledger(":memory:")
-    monkeypatch.setattr(main, "LEDGER", led)
+    monkeypatch.setattr(state, "LEDGER", led)
     client = FakeClient()
     client.get_balance = lambda: 9                      # the real 9-cent account
     _run(env, client, dry_run=True)

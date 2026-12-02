@@ -7,14 +7,14 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from nba_trading import main
+from nba_trading import cycle, records, state
 from nba_trading.tests.fakes import use_settings
 from trader.ledger.write import Ledger
 from nba_trading.tests.test_main import FakeClient, FakeScheduler, env  # noqa: F401  (fixtures)
 
 
 def _run(env, client, dry_run=False, attempt=0):
-    main.pre_game_job(client, env["portfolio"], env["high_water"], env["scheduler"],
+    cycle.pre_game_job(client, env["portfolio"], env["high_water"], env["scheduler"],
                       env["game"], dry_run, attempt)
 
 
@@ -33,7 +33,7 @@ class NoBalance(FakeClient):
 @pytest.fixture()
 def ledger(monkeypatch):
     led = Ledger(":memory:")
-    monkeypatch.setattr(main, "LEDGER", led)
+    monkeypatch.setattr(state, "LEDGER", led)
     return led
 
 
@@ -64,7 +64,7 @@ def test_retry_is_a_delayed_one_off_job_with_a_unique_id(env):  # noqa: F811
 def test_gives_up_after_three_retries_then_skips_and_marks_fired(env, ledger):  # noqa: F811
     client = NoBalance()
     attempt = 0
-    for _ in range(main.SETTINGS.PRE_GAME_MAX_RETRIES):           # attempts 0,1,2 each queue a retry
+    for _ in range(state.SETTINGS.PRE_GAME_MAX_RETRIES):           # attempts 0,1,2 each queue a retry
         _run(env, client, attempt=attempt)
         attempt = _retry_attempt(env)
     assert attempt == 3 and env["fired"] == []
@@ -166,7 +166,7 @@ def test_a_retry_that_finds_the_price_out_of_band_does_not_buy(env, ledger, monk
 
 
 def test_limit_price_outside_band_is_refused(env, ledger, monkeypatch):  # noqa: F811
-    monkeypatch.setattr(main.strategy, "compute_limit_price", lambda **k: 100)
+    monkeypatch.setattr(cycle.strategy, "compute_limit_price", lambda **k: 100)
     client = FakeClient()
     _run(env, client)
     assert client.order_calls == []
@@ -203,7 +203,7 @@ def test_existing_position_blocks_a_retry_from_buying_again(env):  # noqa: F811
 def test_mark_fired_failure_does_not_escape_after_an_order(env, monkeypatch):  # noqa: F811
     def boom(_):
         raise RuntimeError("db locked")
-    monkeypatch.setattr(main, "mark_game_fired", boom)
+    monkeypatch.setattr(records, "mark_game_fired", boom)
     client = FakeClient()
     _run(env, client)                                        # must not raise
     assert len(client.order_calls) == 1
