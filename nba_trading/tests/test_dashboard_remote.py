@@ -407,7 +407,12 @@ def test_unreadable_pause_state_degrades_to_unknown(env):
 # ---------------------------------------------------------------- credential isolation
 
 
-FORBIDDEN_PREFIXES = ("kalshi", "trader.kalshi", "agent_trader", "apscheduler", "trader.engine.runner")
+# The bot: every engine module that schedules, decides, orders or settles (the dashboard may use only
+# trader.engine.replicate, which builds stores from the environment).
+BOT_MODULES = tuple(f"trader.engine.{m}" for m in (
+    "__main__", "runner", "cycle", "orders", "settlement", "health", "planner", "killswitch", "records",
+    "state", "admin", "publish", "restore", "preflight"))
+FORBIDDEN_PREFIXES = ("kalshi", "trader.kalshi", "agent_trader", "apscheduler") + BOT_MODULES
 
 
 def _imports_of(path):
@@ -441,8 +446,9 @@ for k in ("API_KEY_ID", "PRIVATE_KEY_PATH"):
 from streamlit.testing.v1 import AppTest
 at = AppTest.from_file(sys.argv[1], default_timeout=60).run()
 assert not at.exception, at.exception
+BOT = set(sys.argv[2].split(","))
 bad = sorted(m for m in sys.modules if m.split(".")[0] in ("kalshi", "agent_trader", "apscheduler")
-             or m.split(".")[:2] == ["trader", "kalshi"] or m == "trader.engine.runner")
+             or m.split(".")[:2] == ["trader", "kalshi"] or m in BOT)
 assert not bad, bad
 print("ISOLATION_OK", len(at.tabs))
 """
@@ -454,12 +460,14 @@ def test_remote_app_imports_and_runs_without_kalshi_credentials(tmp_path):
                REPLICATION_LOCAL_DIR=str(tmp_path / "bucket"),
                PYTHONPATH=os.pathsep.join([str(ROOT / "src"), str(ROOT)]))
     env.pop("DASHBOARD_PASSWORD", None)                        # also proves the refusal path needs no secrets
-    out = subprocess.run([sys.executable, "-c", _ISOLATION_SCRIPT, APP], env=env, cwd=str(tmp_path),
+    out = subprocess.run([sys.executable, "-c", _ISOLATION_SCRIPT, APP, ",".join(BOT_MODULES)], env=env,
+                         cwd=str(tmp_path),
                          capture_output=True, text=True, timeout=120)
     assert out.returncode == 0 and "ISOLATION_OK" in out.stdout, out.stdout + out.stderr
 
     env["DASHBOARD_PASSWORD"] = PASSWORD
-    out = subprocess.run([sys.executable, "-c", _ISOLATION_SCRIPT, APP], env=env, cwd=str(tmp_path),
+    out = subprocess.run([sys.executable, "-c", _ISOLATION_SCRIPT, APP, ",".join(BOT_MODULES)], env=env,
+                         cwd=str(tmp_path),
                          capture_output=True, text=True, timeout=120)
     assert out.returncode == 0 and "ISOLATION_OK" in out.stdout, out.stdout + out.stderr
 
@@ -468,10 +476,11 @@ def test_remote_app_imports_and_runs_without_kalshi_credentials(tmp_path):
                     or not (ROOT / "src/trader/engine/admin.py").exists(),
                     reason="replication/control modules not present yet")
 def test_real_replication_and_control_modules_import_without_trading_dependencies(tmp_path):
+    bot = sorted(set(BOT_MODULES) - {"trader.engine.admin"})          # admin is the module under test
     script = ("import sys\n"
               "import trader.ledger.replication.subscriber, trader.engine.replicate, trader.engine.admin\n"
               "bad = sorted(m for m in sys.modules if m.split('.')[0] in ('kalshi','agent_trader','apscheduler')"
-              " or m.split('.')[:2] == ['trader','kalshi'] or m == 'trader.engine.runner')\n"
+              f" or m.split('.')[:2] == ['trader','kalshi'] or m in {bot!r})\n"
               "assert not bad, bad\nprint('OK')\n")
     env = {k: v for k, v in os.environ.items() if k not in ("API_KEY_ID", "PRIVATE_KEY_PATH")}
     env["PYTHONPATH"] = os.pathsep.join([str(ROOT / "src"), str(ROOT)])
@@ -878,7 +887,7 @@ def test_remote_app_touches_no_trading_module_even_after_login_and_pause(env, mo
     pause. If anything in the dashboard path imported or called into them, the run would raise ImportError."""
     for name in ("kalshi", "trader.kalshi", "trader.kalshi.session", "trader.kalshi.convert",
                  "trader.kalshi.read", "trader.kalshi.trade", "trader.engine.preflight", "agent_trader", "apscheduler",
-                 "apscheduler.schedulers.background", "trader.engine.runner", "nba_trading.executor"):
+                 "apscheduler.schedulers.background", "nba_trading.executor") + BOT_MODULES:
         monkeypatch.setitem(sys.modules, name, None)               # None => `import name` raises ImportError
     _sync(env)
     at = _login(_run())
