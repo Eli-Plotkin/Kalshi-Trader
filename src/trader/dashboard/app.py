@@ -1,6 +1,6 @@
 """Read-only portfolio dashboard for the NBA bot.
 
-Run:  streamlit run nba_trading/dashboard/app.py
+Run:  PYTHONPATH=src streamlit run src/trader/dashboard/app.py
 Shows decisions, trades, equity, live edge vs pre-game pricing, and health from the
 bot's SQLite ledger. The ledger is opened read-only. The only control is the kill-switch
 toggle, which creates/removes the STOP_TRADING file the bot checks before every order;
@@ -20,7 +20,7 @@ import os
 import pandas as pd
 import streamlit as st
 
-from nba_trading.dashboard import auth, data, freshness, remote
+from trader.dashboard import auth, data, freshness, remote
 from trader.dashboard.settings import load_settings
 from trader.ledger.read import ReadError, connect_ro
 

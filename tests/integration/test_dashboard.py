@@ -1,113 +1,287 @@
-"""Remote-mode dashboard: password gate, freshness banner, synced-ledger rendering, remote pause,
-credential isolation and frontend packaging. No network, no cloud, no Kalshi: the replication and
-control modules are faked (they are built separately) and ledgers live in tmp dirs."""
+"""The dashboard reading ledgers written by the engine's writer (trader.ledger.write), and the remote
+app end to end. The dashboard package may not import the writer (rule A7), so these live here; the
+remote-mode fixtures and helpers come from trader.dashboard.tests.test_remote."""
 
 from __future__ import annotations
 
-import ast
 import json
 import os
 import re
-import shutil
+import sqlite3
 import subprocess
 import sys
-import types
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 
-pytest.importorskip("streamlit")
-from streamlit.testing.v1 import AppTest  # noqa: E402
-
-from nba_trading.dashboard import auth, remote  # noqa: E402
-from nba_trading.tests.test_dashboard import _seed  # noqa: E402
-
-ROOT = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())   # the repo
-APP = str(Path(remote.__file__).with_name("app.py"))
-PASSWORD = "correct horse battery staple"
+from trader.dashboard import auth, data, remote
+from trader.dashboard.tests.test_remote import (  # noqa: F401 - env and fake_clock are fixtures
+    BOT_MODULES, ENGINE_MODULES, PASSWORD, ROOT, _iso, _login, _run, _shows_data, _text, env, fake_clock)
+from trader.ledger.read import connect_ro
+from trader.ledger.write import Ledger
 
 
-def _iso(seconds_ago=0.0, minutes_ago=0.0):
-    return (datetime.now(timezone.utc) - timedelta(seconds=seconds_ago, minutes=minutes_ago)).isoformat()
-
-
-class Fakes:
-    """What the faked replication/control modules saw."""
-
-    def __init__(self):
-        self.store = object()              # the DATA store (read-only for the dashboard)
-        self.control_store = object()      # the separate CONTROL store (pause.json / ack.json)
-        self.ack_state = None              # what read_ack returns (or an Exception to raise)
-        self.started = []
-        self.pause_calls = []
-        self.pause_state = None            # what read_pause returns (or an Exception to raise)
-        self.request_error = None
-        self.cleared = []
+def _seed(path, wins=3, losses=1, hb_minutes_ago=5):
+    led = Ledger(str(path))
+    for i in range(wins + losses):
+        d = led.record_decision(game_id=f"g{i}", action="buy", reason="in_band", dry_run=False,
+                                home="BOS", away="LAL", ticker=f"T{i}", ask_cents=93, shares=10,
+                                limit_price=93, balance_cents=100_000, equity_cents=100_000,
+                                band_min=50, band_max=99, fraction=0.05)
+        o = led.record_order(decision_id=d, ticker=f"T{i}", client_order_id=f"c{i}",
+                             order_id=f"o{i}", count=10, limit_price=93, outcome="placed")
+        led.set_filled(f"o{i}", 10)
+        led.record_settlement(o, "yes" if i < wins else "no", 10, 93)
+    led.record_decision(game_id="gx", action="skip", reason="outside_band:80", dry_run=False,
+                        home="A", away="B", band_min=50, band_max=99, fraction=0.05)
+    led.record_order(decision_id=None, ticker="TX", client_order_id="cx", order_id=None,
+                     count=5, limit_price=93, outcome="insufficient_funds")
+    led.record_snapshot(90_000, 9_300, 99_300, 100_000, 0.7)
+    led.record_event("INFO", "heartbeat", "ok")
+    led.conn.execute("UPDATE events SET ts=?", ((datetime.now(timezone.utc)
+                      - timedelta(minutes=hb_minutes_ago)).isoformat(),))
+    led.conn.commit()
+    led.close()
 
 
 @pytest.fixture()
-def env(monkeypatch, tmp_path):
-    """Remote mode, tmp data dir, a known password, and faked replication/control modules."""
-    data_dir = tmp_path / "dash"
-    for k in ("API_KEY_ID", "PRIVATE_KEY_PATH"):
-        monkeypatch.delenv(k, raising=False)
-    monkeypatch.setenv("DASHBOARD_MODE", "remote")
-    monkeypatch.setenv("DASHBOARD_DATA_DIR", str(data_dir))
-    monkeypatch.setenv("DASHBOARD_PASSWORD", PASSWORD)
-    monkeypatch.setenv("DASHBOARD_SYNC_SECONDS", "30")
-    monkeypatch.setenv("LEDGER_FILE", str(tmp_path / "must-not-be-used.sqlite"))
-    monkeypatch.setattr(auth, "_sleep", lambda s: None)
-    auth._recent_failures.clear()
+def seeded(tmp_path):
+    p = tmp_path / "l.sqlite"
+    _seed(p)
+    return p
 
-    fk = Fakes()
-    import trader.ledger
 
-    store_mod = types.ModuleType("trader.dashboard.stores")
-    store_mod.store_from_env = lambda: fk.store
-    store_mod.control_store_from_env = lambda: fk.control_store
+def test_connection_is_read_only(seeded):
+    conn = connect_ro(str(seeded))
+    with pytest.raises(sqlite3.OperationalError):
+        conn.execute("DELETE FROM decisions")
 
-    sub = types.ModuleType("trader.ledger.replication.subscriber")
-    sub.start_background = lambda store, dest, interval=30: fk.started.append((store, dest, interval))
 
-    def read_state(dest):
-        p = Path(dest) / "sync_state.json"
-        return json.loads(p.read_text()) if p.exists() else None
-    sub.read_state = read_state
+def test_trades_and_metrics(seeded):
+    f = data.load_frames(connect_ro(str(seeded)))
+    t = f["trades"]
+    assert sorted(t["status"]) == ["insufficient_funds", "settled", "settled", "settled", "settled"]
+    m = data.trade_metrics(t)
+    assert (m["settled"], m["wins"], m["losses"]) == (4, 3, 1)
+    assert m["win_rate"] == 0.75
+    # 3 wins * 10 * 7c - fees, 1 loss * 10 * 93c
+    assert m["net_pnl_cents"] < 3 * 70 - 930 + 1
+    assert m["roi"] == pytest.approx(m["net_pnl_cents"] / (4 * 930))
 
-    control = types.ModuleType("trader.ledger.control")
 
-    def request_pause(store, by, reason=""):
-        assert store is fk.control_store, "pause must go through the CONTROL store"
-        if fk.request_error:
-            raise fk.request_error
-        fk.pause_calls.append((store, by, reason))
+def test_open_and_unfilled_statuses(tmp_path):
+    led = Ledger(str(tmp_path / "l.sqlite"))
+    d = led.record_decision(game_id="g", action="buy", reason="r", dry_run=False)
+    led.record_order(decision_id=d, ticker="A", client_order_id="a", order_id="oa", count=5,
+                     limit_price=92, outcome="placed")                      # no settlement yet
+    o2 = led.record_order(decision_id=d, ticker="B", client_order_id="b", order_id="ob", count=5,
+                          limit_price=92, outcome="placed")
+    led.set_filled("ob", 0)
+    led.record_settlement(o2, "no", 0, 92)                                  # never filled
+    led.close()
+    t = data.load_frames(connect_ro(str(tmp_path / "l.sqlite")))["trades"]
+    assert sorted(t["status"]) == ["open", "unfilled"]
+    assert data.trade_metrics(t)["settled"] == 0 and data.trade_metrics(t)["open"] == 1
 
-    def read_pause(store):
-        assert store is fk.control_store, "pause must be read from the CONTROL store"
-        if isinstance(fk.pause_state, Exception):
-            raise fk.pause_state
-        return fk.pause_state
 
-    def read_ack(store):
-        assert store is fk.control_store, "pause/ack must go through the CONTROL store"
-        if isinstance(fk.ack_state, Exception):
-            raise fk.ack_state
-        return fk.ack_state
-    control.request_pause, control.read_pause, control.read_ack = request_pause, read_pause, read_ack
-    control.clear_pause = lambda store: fk.cleared.append(store)
+def test_implied_edge_numbers(seeded):
+    # seeded: 3 wins, 1 loss, all bought at 93c
+    t = data.load_frames(connect_ro(str(seeded)))["trades"]
+    e = data.implied_edge(t)
+    assert (e["n"], e["wins"], e["losses"]) == (4, 3, 1)
+    assert e["win_rate"] == 0.75 and e["implied_rate"] == pytest.approx(0.93)
+    assert e["edge_pts"] == pytest.approx(-18.0)
+    assert e["expected_wins"] == pytest.approx(3.72)
+    # P(>=3 wins of 4 at p=.93) = 4*.93^3*.07 + .93^4
+    assert e["p_value"] == pytest.approx(4 * 0.93**3 * 0.07 + 0.93**4)
+    assert e["wilson_lo"] < 0.75 < e["wilson_hi"]
 
-    # A module registered under its full name is what `from a.b.c import x` finds; no parent needed.
-    for name, mod in (("trader.dashboard.stores", store_mod),
-                      ("trader.ledger.replication.subscriber", sub), ("trader.ledger.control", control)):
-        monkeypatch.setitem(sys.modules, name, mod)
-    monkeypatch.setattr(trader.ledger, "control", control, raising=False)
-    remote._store.clear()
-    remote._control_store.clear()
-    remote._start_subscriber.clear()
 
-    fk.data_dir = data_dir
-    return fk
+def test_implied_edge_significant_for_long_perfect_record(tmp_path):
+    led = Ledger(str(tmp_path / "l.sqlite"))
+    for i in range(70):
+        d = led.record_decision(game_id=f"g{i}", action="buy", reason="r", dry_run=False)
+        o = led.record_order(decision_id=d, ticker=f"T{i}", client_order_id=f"c{i}",
+                             order_id=f"o{i}", count=10, limit_price=93, outcome="placed")
+        led.set_filled(f"o{i}", 10)
+        led.record_settlement(o, "yes", 10, 93)
+    led.close()
+    e = data.implied_edge(data.load_frames(connect_ro(str(tmp_path / "l.sqlite")))["trades"])
+    assert e["p_value"] == pytest.approx(0.93**70)           # ~0.006
+    assert e["edge_pts"] == pytest.approx(7.0)
+
+
+def test_implied_edge_none_without_settled_trades(tmp_path):
+    Ledger(str(tmp_path / "l.sqlite")).close()
+    t = data.load_frames(connect_ro(str(tmp_path / "l.sqlite")))["trades"]
+    assert data.implied_edge(t) is None and data.pnl_vs_pricing(t).empty
+
+
+def test_pnl_vs_pricing_baseline_is_negative_fees(seeded):
+    t = data.load_frames(connect_ro(str(seeded)))["trades"]
+    c = data.pnl_vs_pricing(t)
+    assert len(c) == 4 and (c["implied_baseline"].diff().dropna() < 0).all()
+    assert c["actual"].iloc[-1] == pytest.approx(t[t.status == "settled"]["pnl_cents"].sum() / 100)
+
+
+def test_heartbeat_age_and_skip_reasons(seeded):
+    f = data.load_frames(connect_ro(str(seeded)))
+    assert 4 < data.heartbeat_age_minutes(f["events"]) < 7
+    r = data.skip_reason_counts(f["decisions"])
+    assert list(r["reason"]) == ["outside_band"]                    # ':80' detail stripped
+
+
+def test_empty_ledger_is_handled(tmp_path):
+    Ledger(str(tmp_path / "l.sqlite")).close()
+    f = data.load_frames(connect_ro(str(tmp_path / "l.sqlite")))
+    assert data.trade_metrics(f["trades"])["settled"] == 0
+    assert data.heartbeat_age_minutes(f["events"]) is None
+    assert f["paper"].empty
+
+
+def test_app_renders_with_data_and_when_empty(seeded, tmp_path, monkeypatch):
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+    path = str(Path(data.__file__).with_name("app.py"))
+
+    monkeypatch.setenv("LEDGER_FILE", str(seeded))
+    at = AppTest.from_file(path, default_timeout=30).run()
+    assert not at.exception, at.exception
+    assert len(at.tabs) == 5
+
+    # no sidebar anymore, and the kill-switch toggle is present
+    assert len(at.sidebar.children) == 0
+    assert [t.label for t in at.toggle] == ["Pause trading (kill switch)"]
+
+    monkeypatch.setenv("LEDGER_FILE", str(tmp_path / "missing.sqlite"))
+    at = AppTest.from_file(path, default_timeout=30).run()
+    assert not at.exception and any("No ledger yet" in w.value for w in at.warning)
+
+
+def test_kill_toggle_writes_and_clears_the_real_file(seeded, tmp_path, monkeypatch):
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+    kill = tmp_path / "STOP_TRADING"
+    monkeypatch.setenv("KILL_SWITCH_FILE", str(kill))
+    monkeypatch.setenv("LEDGER_FILE", str(seeded))
+    path = str(Path(data.__file__).with_name("app.py"))
+
+    at = AppTest.from_file(path, default_timeout=30).run()
+    assert not kill.exists()
+    at.toggle[0].set_value(True).run()
+    assert kill.exists() and not at.exception
+    at.toggle[0].set_value(False).run()
+    assert not kill.exists()
+
+
+def _paper_ledger(path, results):
+    """results: list of ('yes'|'no') for in-band dry-run games, all asked at 93c."""
+    led = Ledger(str(path))
+    for i, r in enumerate(results):
+        d = led.record_decision(game_id=f"g{i}", action="skip", reason="in_band_unfunded", dry_run=True,
+                                ticker=f"T{i}", ask_cents=93, limit_price=93, balance_cents=9,
+                                equity_cents=9, band_min=50, band_max=99, fraction=0.05)
+        led.record_paper_trade(d, f"T{i}", 93, r)
+    led.close()
+
+
+def test_paper_trades_feed_the_same_edge_math(tmp_path):
+    _paper_ledger(tmp_path / "l.sqlite", ["yes"] * 9 + ["no"])
+    f = data.load_frames(connect_ro(str(tmp_path / "l.sqlite")))
+    e = data.implied_edge(f["paper"])
+    assert (e["n"], e["wins"], e["losses"]) == (10, 9, 1)
+    assert e["implied_rate"] == pytest.approx(0.93) and e["edge_pts"] == pytest.approx(-3.0)
+    assert not data.pnl_vs_pricing(f["paper"]).empty
+
+
+def test_dashboard_loads_a_ledger_written_before_paper_trades_existed(tmp_path):
+    p = tmp_path / "old.sqlite"
+    Ledger(str(p)).close()
+    conn = sqlite3.connect(p)
+    conn.execute("DROP TABLE paper_trades")
+    conn.commit()
+    conn.close()
+    f = data.load_frames(connect_ro(str(p)))
+    assert f["paper"].empty and data.implied_edge(f["paper"]) is None
+
+
+def test_app_renders_paper_source(tmp_path, monkeypatch):
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+    _paper_ledger(tmp_path / "l.sqlite", ["yes", "yes", "no"])
+    monkeypatch.setenv("LEDGER_FILE", str(tmp_path / "l.sqlite"))
+    at = AppTest.from_file(str(Path(data.__file__).with_name("app.py")),
+                           default_timeout=30).run()
+    assert not at.exception, at.exception
+    assert any("Paper" in o for o in at.radio[0].options)
+    assert at.radio[0].value.startswith("Paper")             # no live trades -> defaults to paper
+
+
+def test_external_kill_switch_changes_are_never_reverted_by_a_refresh(seeded, tmp_path, monkeypatch):
+    """A `touch STOP_TRADING` from a terminal must survive the dashboard's periodic rerun."""
+    pytest.importorskip("streamlit")
+    from streamlit.testing.v1 import AppTest
+    kill = tmp_path / "STOP_TRADING"
+    monkeypatch.setenv("KILL_SWITCH_FILE", str(kill))
+    monkeypatch.setenv("LEDGER_FILE", str(seeded))
+    at = AppTest.from_file(str(Path(data.__file__).with_name("app.py")),
+                           default_timeout=30).run()
+    assert at.toggle[0].value is False
+
+    kill.write_text("paused from a terminal")        # operator pauses outside the dashboard
+    at.run()                                          # what the 30s refresh does
+    assert kill.exists()                              # NOT deleted by the stale toggle
+    assert at.toggle[0].value is True                 # and the toggle now reflects it
+
+    kill.unlink()                                     # resumed outside the dashboard
+    at.run()
+    assert not kill.exists() and at.toggle[0].value is False
+
+
+def _recovered_ledger(path):
+    led = Ledger(str(path))
+    d = led.record_decision(game_id="g1", action="buy", reason="in_band", dry_run=False,
+                            ticker="T1", ask_cents=93, limit_price=93)
+    pk, _ = led.begin_order(d, "T1", "c1", 10, 93)
+    led.mark_placed(pk, "oid-1")                                       # limit 93c ...
+    led.upsert_fills([{"fill_id": "f1", "order_id": "oid-1", "ticker": "T1", "count": 10,
+                       "price_cents": 91, "side": "yes", "action": "buy", "fee_cents": 20, "ts": None}])
+    led.record_settlement_from_fills(pk, "yes")                        # ... but Kalshi filled at 91c
+    a = led.adopt_order("T2", "oid-2", 5, 94, limit_price=94)          # a trade the bot had lost
+    led.upsert_fills([{"fill_id": "f2", "order_id": "oid-2", "ticker": "T2", "count": 5,
+                       "price_cents": 94, "side": "yes", "action": "buy", "fee_cents": 8, "ts": None}])
+    led.record_settlement_from_fills(a, "no")
+    led.begin_order(None, "T3", "c3", 5, 92)                           # still unresolved
+    led.close()
+
+
+def test_adopted_trades_count_as_live_trades_and_use_the_price_actually_paid(tmp_path):
+    _recovered_ledger(tmp_path / "l.sqlite")
+    t = data.load_frames(connect_ro(str(tmp_path / "l.sqlite")))["trades"]
+    by = {r["ticker"]: r for r in t.to_dict("records")}
+    assert by["T1"]["status"] == "settled" and by["T2"]["status"] == "settled"      # adopted -> a real trade
+    assert by["T1"]["limit_price"] == 93 and by["T1"]["entry_cents"] == pytest.approx(91)
+    assert by["T1"]["source"] == "kalshi_fills"
+    assert by["T3"]["status"] == "submitting"                                       # unresolved is visible
+    m = data.trade_metrics(t)
+    assert (m["settled"], m["wins"], m["losses"]) == (2, 1, 1)
+    assert m["avg_price"] == pytest.approx((91 + 94) / 2)
+
+
+def test_implied_edge_uses_the_fill_price_not_the_limit(tmp_path):
+    _recovered_ledger(tmp_path / "l.sqlite")
+    t = data.load_frames(connect_ro(str(tmp_path / "l.sqlite")))["trades"]
+    e = data.implied_edge(t)
+    assert e["implied_rate"] == pytest.approx((0.91 + 0.94) / 2)       # not (0.93 + 0.94) / 2
+
+
+def test_connect_ro_turns_trusted_schema_off(seeded):
+    """The synced ledger is downloaded from a bucket, so it is untrusted input."""
+    conn = connect_ro(str(seeded))
+    assert conn.execute("PRAGMA trusted_schema").fetchone()[0] == 0
+    # the read-only open and the frames still work with it off
+    assert len(data.load_frames(conn)["decisions"]) > 0
 
 
 def _sync(fk, ledger=True, age=10, hb_minutes=2, alive_seconds=None, **state):
@@ -123,33 +297,6 @@ def _sync(fk, ledger=True, age=10, hb_minutes=2, alive_seconds=None, **state):
         s["bot_alive_at"] = _iso(age + alive_seconds)
     s.update(state)
     (fk.data_dir / "sync_state.json").write_text(json.dumps(s))
-
-
-def _run():
-    return AppTest.from_file(APP, default_timeout=30).run()
-
-
-def _login(at, pw=PASSWORD):
-    at.text_input[0].set_value(pw)
-    at.button[0].click()
-    return at.run()
-
-
-def _text(at):
-    """Everything user-visible, flattened, to assert that something does NOT appear."""
-    parts = []
-    for coll in (at.title, at.markdown, at.caption, at.info, at.warning, at.error, at.success, at.text):
-        parts += [str(e.value) for e in coll]
-    parts += [f"{m.label} {m.value}" for m in at.metric]
-    parts += [t.label for t in at.tabs]
-    return "\n".join(parts)
-
-
-def _shows_data(at):
-    return len(at.tabs) > 0 or len(at.metric) > 0 or len(at.dataframe) > 0
-
-
-# ---------------------------------------------------------------- password gate
 
 
 def test_remote_without_a_password_refuses_to_render_data(env, monkeypatch):
@@ -218,14 +365,6 @@ def test_password_is_compared_with_hmac_compare_digest(env, monkeypatch):
     assert "hmac.compare_digest" in src and "==" not in re.sub(r'"[^"\n]*"|#.*', "", src).replace("!=", "")
 
 
-def test_check_password_unit():
-    assert auth.check_password("abc", "abc")
-    assert not auth.check_password("abd", "abc")
-    assert not auth.check_password("", "")                  # unset password never matches
-    assert not auth.check_password("abc", "")
-    assert auth.check_password("pässwörd✓", "pässwörd✓")
-
-
 def test_logout_returns_to_the_login_form(env):
     _sync(env)
     at = _login(_run())
@@ -262,9 +401,6 @@ def test_invalid_mode_is_an_error_not_silently_local(monkeypatch, tmp_path):
     monkeypatch.setenv("DASHBOARD_MODE", "remtoe")
     at = _run()
     assert any("DASHBOARD_MODE" in e.value for e in at.error) and not _shows_data(at)
-
-
-# ---------------------------------------------------------------- remote rendering / freshness
 
 
 def test_remote_renders_from_the_synced_ledger_and_starts_the_sync_once(env):
@@ -320,39 +456,6 @@ def test_sync_error_is_shown_with_time_since_last_good_sync(env):
     assert len(at.tabs) == 5                                  # still serves the last good data
 
 
-def test_sync_error_before_any_data(env):
-    env.data_dir.mkdir(parents=True)
-    (env.data_dir / "sync_state.json").write_text(json.dumps(
-        {"error": "NoSuchBucket", "consecutive_errors": 2, "generated_at": None, "last_ok_at": None}))
-    at = _login(_run())
-    assert not at.exception
-    assert any("NoSuchBucket" in w.value and "no successful sync yet" in w.value for w in at.warning)
-    assert any("Waiting for the first data" in i.value for i in at.info)
-
-
-def test_unstartable_sync_is_reported_not_raised(env, monkeypatch):
-    def boom():
-        raise RuntimeError("replication is not configured")
-    sys.modules["trader.dashboard.stores"].store_from_env = boom
-    at = _login(_run())
-    assert not at.exception
-    assert any("Could not start the background sync" in e.value for e in at.error)
-
-
-def test_sync_seconds_parsing(monkeypatch):
-    monkeypatch.setenv("DASHBOARD_SYNC_SECONDS", "45")
-    assert remote.sync_seconds() == 45
-    monkeypatch.setenv("DASHBOARD_SYNC_SECONDS", "junk")
-    assert remote.sync_seconds() == remote.DEFAULT_SYNC_SECONDS == 10
-    monkeypatch.setenv("DASHBOARD_SYNC_SECONDS", "0")
-    assert remote.sync_seconds() == remote.MIN_SYNC_SECONDS
-    monkeypatch.delenv("DASHBOARD_DATA_DIR", raising=False)
-    assert remote.data_dir() == "/tmp/kalshi-dashboard"
-
-
-# ---------------------------------------------------------------- remote pause
-
-
 def test_request_pause_calls_control_with_the_store_and_there_is_no_resume_control(env, tmp_path):
     _sync(env)
     at = _login(_run())
@@ -404,76 +507,6 @@ def test_unreadable_pause_state_degrades_to_unknown(env):
     assert len(at.tabs) == 5
 
 
-# ---------------------------------------------------------------- credential isolation
-
-
-# The bot: every engine module that schedules, decides, orders or settles.
-BOT_MODULES = tuple(f"trader.engine.{m}" for m in (
-    "__main__", "runner", "cycle", "orders", "settlement", "health", "planner", "killswitch", "records",
-    "state", "admin", "publish", "restore", "preflight"))
-# The dashboard imports no engine module at all (rule A1), not even the bot's settings or store glue.
-ENGINE_MODULES = ("trader.engine",) + BOT_MODULES + tuple(f"trader.engine.{m}" for m in (
-    "alerts", "liveness", "nba_scheduler", "portfolio", "replicate", "settings", "sizing"))
-FORBIDDEN_PREFIXES = ("kalshi", "trader.kalshi", "trader.engine", "agent_trader", "apscheduler") + BOT_MODULES
-
-
-def _imports_of(path):
-    tree = ast.parse(Path(path).read_text())
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import):
-            for a in node.names:
-                yield a.name
-        elif isinstance(node, ast.ImportFrom):
-            base = node.module or ""
-            yield base
-            for a in node.names:
-                yield f"{base}.{a.name}"
-
-
-def test_dashboard_sources_never_import_kalshi_or_the_bot():
-    for f in Path(remote.__file__).parent.glob("*.py"):
-        for name in _imports_of(f):
-            assert not name.startswith(FORBIDDEN_PREFIXES), f"{f.name} imports {name}"
-        tree = ast.parse(f.read_text())
-        used = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)}
-        used |= {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
-        used |= {a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) for a in n.names}
-        assert "clear_pause" not in used, f"{f.name} must not expose resume"
-
-
-_ISOLATION_SCRIPT = r"""
-import os, sys
-for k in ("API_KEY_ID", "PRIVATE_KEY_PATH"):
-    assert k not in os.environ
-from streamlit.testing.v1 import AppTest
-at = AppTest.from_file(sys.argv[1], default_timeout=60).run()
-assert not at.exception, at.exception
-BOT = set(sys.argv[2].split(","))
-bad = sorted(m for m in sys.modules if m.split(".")[0] in ("kalshi", "agent_trader", "apscheduler")
-             or m.split(".")[:2] in (["trader", "kalshi"], ["trader", "engine"]) or m in BOT)
-assert not bad, bad
-print("ISOLATION_OK", len(at.tabs))
-"""
-
-
-def test_remote_app_imports_and_runs_without_kalshi_credentials(tmp_path):
-    env = {k: v for k, v in os.environ.items() if k not in ("API_KEY_ID", "PRIVATE_KEY_PATH")}
-    env.update(DASHBOARD_MODE="remote", DASHBOARD_DATA_DIR=str(tmp_path / "d"),
-               REPLICATION_LOCAL_DIR=str(tmp_path / "bucket"),
-               PYTHONPATH=os.pathsep.join([str(ROOT / "src"), str(ROOT)]))
-    env.pop("DASHBOARD_PASSWORD", None)                        # also proves the refusal path needs no secrets
-    out = subprocess.run([sys.executable, "-c", _ISOLATION_SCRIPT, APP, ",".join(BOT_MODULES)], env=env,
-                         cwd=str(tmp_path),
-                         capture_output=True, text=True, timeout=120)
-    assert out.returncode == 0 and "ISOLATION_OK" in out.stdout, out.stdout + out.stderr
-
-    env["DASHBOARD_PASSWORD"] = PASSWORD
-    out = subprocess.run([sys.executable, "-c", _ISOLATION_SCRIPT, APP, ",".join(BOT_MODULES)], env=env,
-                         cwd=str(tmp_path),
-                         capture_output=True, text=True, timeout=120)
-    assert out.returncode == 0 and "ISOLATION_OK" in out.stdout, out.stdout + out.stderr
-
-
 @pytest.mark.skipif(not (ROOT / "src/trader/ledger/replication/subscriber.py").exists()
                     or not (ROOT / "src/trader/engine/admin.py").exists(),
                     reason="replication/control modules not present yet")
@@ -489,68 +522,6 @@ def test_real_replication_and_control_modules_import_without_trading_dependencie
     out = subprocess.run([sys.executable, "-c", script], env=env, cwd=str(tmp_path),
                          capture_output=True, text=True, timeout=120)
     assert out.returncode == 0 and "OK" in out.stdout, out.stdout + out.stderr
-
-
-# ---------------------------------------------------------------- packaging (static checks)
-
-
-def _dockerfile():
-    return (ROOT / "Dockerfile.frontend").read_text()
-
-
-def test_dockerfile_frontend_runs_as_non_root_with_a_healthcheck():
-    d = _dockerfile()
-    assert d.startswith("#") and "FROM python:3.13-slim" in d
-    users = re.findall(r"^USER\s+(\S+)", d, re.M)
-    assert users and users[-1] not in ("root", "0")
-    assert "HEALTHCHECK" in d and "/_stcore/health" in d
-    assert "DASHBOARD_MODE=remote" in d
-    assert "--server.address=0.0.0.0" in d and "8501" in d
-    assert re.search(r"^HEALTHCHECK", d, re.M).start() > re.search(r"^USER", d, re.M).start()
-
-
-def test_dockerfile_frontend_copies_no_secrets_and_installs_no_trading_requirements():
-    d = _dockerfile()
-    code = "\n".join(line for line in d.splitlines() if not line.lstrip().startswith("#"))
-    copies = re.findall(r"^(?:COPY|ADD)\s+(.*)$", code, re.M)
-    assert copies
-    for c in copies:
-        assert ".env" not in c and ".pem" not in c and ".key" not in c
-        assert not re.search(r"(^|\s)\.\s+\S*\.?\s*$", c), f"copies the whole repo: {c}"   # no `COPY . .`
-        for banned in ("kalshi", "agent_trader", "deploy", "data", "requirements.txt", "requirements-dashboard"):
-            assert not re.search(rf"(^|\s){re.escape(banned)}(/|\s|$)", c), f"{banned} in COPY {c}"
-    installs = re.findall(r"pip install\s+(.*)", code)
-    assert installs == ["-r requirements-frontend.txt"]
-    assert "requirements.txt" not in code.replace("requirements-frontend.txt", "")
-
-
-def test_frontend_requirements_contain_nothing_that_can_trade():
-    reqs = [re.split(r"[<>=\s#]", ln.strip(), maxsplit=1)[0].lower()
-            for ln in (ROOT / "requirements-frontend.txt").read_text().splitlines()
-            if ln.strip() and not ln.strip().startswith("#")]
-    assert {"streamlit", "pandas", "boto3"} <= set(reqs)
-    for banned in ("cryptography", "apscheduler", "requests", "anthropic", "pydantic", "kalshi"):
-        assert banned not in reqs
-
-
-def test_the_files_the_dockerfile_copies_exist_and_the_root_dockerignore_still_protects_secrets():
-    assert (ROOT / "strategy_config.py").exists() and (ROOT / "nba_trading").is_dir()
-    assert (ROOT / ".streamlit" / "config.toml").exists()
-    ignore = (ROOT / ".dockerignore").read_text().split()
-    for must in (".env", "*.pem", "data/", "*.sqlite"):
-        assert must in ignore
-
-
-def test_streamlit_config_hardening():
-    cfg = (ROOT / ".streamlit" / "config.toml").read_text()
-    assert re.search(r"^headless\s*=\s*true", cfg, re.M)
-    assert re.search(r"^gatherUsageStats\s*=\s*false", cfg, re.M)
-    assert re.search(r"^enableXsrfProtection\s*=\s*true", cfg, re.M)
-    assert re.search(r'^toolbarMode\s*=\s*"minimal"', cfg, re.M)
-    assert not re.search(r"^address\s*=", cfg, re.M)           # a local `streamlit run` must stay on localhost
-
-
-# ---------------------------------------------------------------- S3: fragments, logout, login budget
 
 
 def _fragment_rerun(at):
@@ -612,50 +583,6 @@ def test_fragment_rerun_works_normally_while_logged_in(env):
     assert not at.exception and len(at.tabs) == 5
 
 
-@pytest.fixture()
-def fake_clock(monkeypatch):
-    t = [1000.0]
-    monkeypatch.setattr(auth, "_clock", lambda: t[0])
-    auth._recent_failures.clear()
-    yield t
-    auth._recent_failures.clear()
-
-
-def test_budget_is_process_wide_rolling_and_rejects_rather_than_delays(fake_clock):
-    assert auth.LOGIN_BUDGET == 10 and auth.LOGIN_WINDOW_SECONDS == 300
-    stamps = [auth._reserve_attempt() for _ in range(auth.LOGIN_BUDGET)]
-    assert all(s is not None for s in stamps)
-    assert auth._reserve_attempt() is None                       # the 11th is rejected outright
-    fake_clock[0] += auth.LOGIN_WINDOW_SECONDS - 1
-    assert auth._reserve_attempt() is None                       # still inside the window
-    fake_clock[0] += 2
-    assert auth._reserve_attempt() is not None                   # the old failures aged out
-    # rolling, not a fixed bucket: only slots that actually aged out are free again
-    assert auth.recent_failure_count() == 1
-
-
-def test_a_successful_sign_in_hands_its_slot_back(fake_clock):
-    stamp = auth._reserve_attempt()
-    assert auth.recent_failure_count() == 1
-    auth._release_attempt(stamp)
-    assert auth.recent_failure_count() == 0
-    auth._release_attempt(stamp)                                 # releasing twice is harmless
-
-
-def test_budget_is_thread_safe_and_never_overshoots(fake_clock):
-    import threading
-    got, lock = [], threading.Lock()
-
-    def worker():
-        r = auth._reserve_attempt()
-        with lock:
-            got.append(r)
-    threads = [threading.Thread(target=worker) for _ in range(60)]
-    [t.start() for t in threads]
-    [t.join() for t in threads]
-    assert sum(1 for g in got if g is not None) == auth.LOGIN_BUDGET
-
-
 def test_once_the_budget_is_used_up_even_the_right_password_is_rejected_with_the_generic_message(env, fake_clock):
     _sync(env)
     for _ in range(auth.LOGIN_BUDGET):                           # failures by OTHER sessions
@@ -712,9 +639,6 @@ def test_password_is_never_logged_printed_or_displayed(env, caplog, capsys):
     assert not re.search(r"\b(print|logging|logger|log)\b\s*[.(]", re.sub(r'"""[\s\S]*?"""|#.*', "", src))
 
 
-# ---------------------------------------------------------------- F6: pause panel
-
-
 HOSTILE = "[click me](http://evil.example) **bold** <script>alert(1)</script> ![x](http://evil/x.png) $$ `code`"
 
 
@@ -740,12 +664,6 @@ def test_pause_fields_are_truncated(env):
     assert "b" * (remote.MAX_BY_CHARS - 5) in shown and "r" * (remote.MAX_REASON_CHARS - 5) in shown
 
 
-def test_plain_strips_control_characters_and_non_strings():
-    assert remote.plain("a\x00b\r\nc d") == "a b c d"
-    assert remote.plain(None) == "" and remote.plain(12345) == "12345" and remote.plain({"x": 1}).startswith("{")
-    assert remote.plain("x" * 500, 10) == "x" * 9 + "…"
-
-
 def test_pause_request_and_ack_are_shown_and_acknowledged(env):
     _sync(env)
     req = _iso(20)
@@ -768,25 +686,6 @@ def test_missing_ack_after_two_poll_intervals_warns_but_not_before(env):
     at.run()
     warns = [w.value for w in at.warning if "not acknowledged" in w.value]
     assert warns and "60 s" in warns[0]
-
-
-def test_pause_status_pure_logic():
-    now = datetime(2026, 10, 29, 18, 0, 0, tzinfo=timezone.utc)
-    iso = lambda s: (now - timedelta(seconds=s)).isoformat()
-    req = {"paused": True, "requested_at": iso(61), "by": "dashboard", "reason": ""}
-    assert remote.pause_status(req, None, None, None, now)["warn_no_ack"] is True
-    req["requested_at"] = iso(60)
-    assert remote.pause_status(req, None, None, None, now)["warn_no_ack"] is False
-    req["requested_at"] = "garbage"                                                    # unreadable time: warn
-    assert remote.pause_status(req, None, None, None, now)["warn_no_ack"] is True
-    ack = {"acked_at": iso(1), "pause_requested_at": "2020-01-01T00:00:00+00:00", "latched": True}
-    st_ = remote.pause_status({**req, "requested_at": iso(500)}, None, ack, None, now)
-    assert st_["ack"] == "acked" and not st_["warn_no_ack"]
-    assert any("(for the request at 2020" in line for line in st_["lines"])            # ack is for an older request
-    assert remote.pause_status(None, None, None, None, now)["state"] == "not_requested"
-    assert remote.pause_status(None, None, ack, None, now)["state"] == "latched_only"  # bucket flag gone, bot latched
-    assert remote.pause_status(None, "boom", None, None, now)["state"] == "unknown"
-    assert remote.pause_status(req, None, None, "ack unreadable", now)["ack"] == "unknown"
 
 
 def test_latched_pause_with_a_vanished_bucket_flag_is_shown(env):
@@ -823,16 +722,6 @@ def test_pause_goes_through_the_control_store_not_the_data_store(env):
     assert [c[0] is env.control_store for c in env.pause_calls] == [True]
 
 
-def test_remote_module_uses_only_the_documented_control_names():
-    tree = ast.parse(Path(remote.__file__).read_text())    # code only, no docstrings
-    used = {n.attr for n in ast.walk(tree) if isinstance(n, ast.Attribute)
-            and isinstance(n.value, ast.Name) and n.value.id == "control"}
-    assert used == {"read_pause", "read_ack", "request_pause"}, used
-
-
-# ---------------------------------------------------------------- bot alive / banner in the app
-
-
 def test_app_shows_bot_alive_and_silent(env):
     _sync(env, age=5, alive_seconds=20)
     at = _login(_run())
@@ -858,9 +747,6 @@ def test_app_banner_frozen_seq_goes_amber_then_red(env):
     _sync(env, age=5, seq_advanced_at=_iso(300), generated_at=_iso(303))
     at.run()
     assert any("STALE" in e.value for e in at.error)
-
-
-# ---------------------------------------------------------------- data safety
 
 
 def test_a_corrupt_synced_ledger_shows_the_retry_message_not_a_traceback(env):
@@ -899,29 +785,6 @@ def test_remote_app_touches_no_trading_module_even_after_login_and_pause(env, mo
     at.run()
     assert not at.exception, at.exception
     assert env.pause_calls and any("Pause requested" in s.value for s in at.success)
-
-
-# ---------------------------------------------------------------- shipped configuration agrees
-
-
-def test_sync_interval_default_is_10_everywhere():
-    docker = re.search(r"DASHBOARD_SYNC_SECONDS=(\d+)", _dockerfile())
-    env_ex = re.search(r"^DASHBOARD_SYNC_SECONDS=(\d+)", (ROOT / ".env.frontend.example").read_text(), re.M)
-    assert int(docker.group(1)) == int(env_ex.group(1)) == remote.DEFAULT_SYNC_SECONDS == 10
-    docs = (ROOT / "docs" / "frontend-deployment.md").read_text()
-    assert "`10` everywhere" in docs
-
-
-def test_frontend_docs_state_the_real_thresholds_and_key_model():
-    docs = (ROOT / "docs" / "frontend-deployment.md").read_text()
-    assert not re.search(r"\b(90|300) ?s\b", docs)
-    for needle in ("up to 60 s", "60 - 180 s", "over 180 s", "clock skew between hosts", "Bot alive",
-                   "read only", "CONTROL", "ack.json", "What a leaked frontend key or password can do",
-                   "cannot resume"):
-        assert needle in docs, needle
-
-
-# ---------------------------------------------------------------- real replication + control modules
 
 
 def test_end_to_end_with_the_real_modules_and_two_separate_buckets(tmp_path, monkeypatch):

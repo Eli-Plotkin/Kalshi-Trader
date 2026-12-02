@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from nba_trading.dashboard import freshness as fr
+from trader.dashboard import freshness as fr
 
 NOW = datetime(2026, 10, 29, 18, 0, 30, tzinfo=timezone.utc)
 
@@ -129,7 +129,7 @@ def test_thresholds_agree_between_the_frontend_and_the_replication_package():
     """freshness.py deliberately imports nothing from the replication package, so it keeps its own copy
     of the thresholds. They must never drift apart: the banner colour and the subscriber's notion of
     'fresh' have to mean the same thing."""
-    from nba_trading.dashboard import freshness
+    from trader.dashboard import freshness
     from trader.ledger.replication import subscriber
     assert freshness.FRESH_MAX_SECONDS == subscriber.FRESH_SECONDS
     assert freshness.STALE_MAX_SECONDS == subscriber.STALE_SECONDS
@@ -302,7 +302,7 @@ def test_worst_case_age_with_the_shipped_defaults_stays_inside_green():
     55 s, which is not 'comfortably inside' the 60 s green limit."""
     import re
     from pathlib import Path
-    from nba_trading.dashboard import freshness, remote
+    from trader.dashboard import freshness, remote
     from trader.ledger.replication import publisher
 
     root = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
