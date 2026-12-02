@@ -289,7 +289,7 @@ def test_frontend_requirements_contain_nothing_that_can_trade():
 
 def test_the_files_the_dockerfile_copies_exist_and_the_root_dockerignore_still_protects_secrets():
     copied = re.findall(r"^COPY\s+(\S+)\s", _dockerfile(), re.M)
-    assert "src" in copied and (ROOT / "src" / "trader" / "dashboard" / "app.py").exists()
+    assert "src/trader/dashboard" in copied and (ROOT / "src" / "trader" / "dashboard" / "app.py").exists()
     for c in copied:
         assert (ROOT / c).exists(), c
     assert (ROOT / ".streamlit" / "config.toml").exists()

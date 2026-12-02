@@ -44,6 +44,7 @@ __pycache__/
 # Archived experiments and large research artefacts not needed at runtime
 archive/
 # Research code (trader.discovery) and the figures its scripts write next to it: no image runs
-# them, and the figures can show a researched band.
+# them, and the figures can show a researched band. Neither Dockerfile copies this folder (each
+# copies only the src/trader packages it imports); leaving it out of the context is a second guard.
 src/trader/discovery/
 *.csv
