@@ -606,16 +606,3 @@ class TestClockSkewSlowRoundTrip:
         session, clock, state = self._session_and_clock([0.3], start=self.SERVER + 0.5)
         estimate_clock_skew(session, "http://x", now=clock)
         assert state["calls"] == 1
-
-    def test_main_continues_when_the_measurement_is_unreliable(self, caplog):
-        """Live mode must not refuse to start because of a bogus reading: unmeasurable -> warn."""
-        import logging
-        from nba_trading import main
-
-        class C:
-            def clock_skew_seconds(self):
-                raise ValueError("clock-skew measurement unreliable: best round trip took 61.0s")
-
-        with caplog.at_level(logging.WARNING):
-            assert main.check_clock_skew(C(), dry_run=False) is None
-        assert "continuing" in caplog.text.lower()

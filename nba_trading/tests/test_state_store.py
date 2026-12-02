@@ -368,6 +368,18 @@ def test_failed_skew_check_warns_and_continues(caplog):
     assert any("Clock-skew check failed" in r.message for r in caplog.records)
 
 
+def test_main_continues_when_the_measurement_is_unreliable(caplog):
+    """Live mode must not refuse to start because of a bogus reading: unmeasurable -> warn."""
+
+    class C:
+        def clock_skew_seconds(self):
+            raise ValueError("clock-skew measurement unreliable: best round trip took 61.0s")
+
+    with caplog.at_level(logging.WARNING):
+        assert main.check_clock_skew(C(), dry_run=False) is None
+    assert "continuing" in caplog.text.lower()
+
+
 def test_ledger_is_usable_from_worker_threads(db):
     # APScheduler runs jobs on worker threads; the shared connection must allow it.
     import threading
