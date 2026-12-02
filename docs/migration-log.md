@@ -131,3 +131,106 @@ Review fix (new commits; the ones above are unchanged):
 Later: the pre-existing unused `except ... as e` in `get_orderbook` and `cancel_order` (pyflakes)
 was moved as is. Dockerfiles needed no change (they already copy `src/` and still copy `kalshi/`
 for config and preflight). CI module paths for the moved tests are a person's job after phase 1.
+
+### Step: 3 ledger
+
+Moved (one `move:` commit, checked by H3; every unit relocated unchanged):
+
+- `nba_trading/ledger.py` is split and deleted:
+  - `src/trader/ledger/schema.py` (package root): `SCHEMA`, the kv keys (`KV_PEAK`,
+    `KV_SCHEDULE_DATE`, `KV_ALIVE`), the migration helpers and steps, `MIGRATIONS`, `SCHEMA_VERSION`.
+  - `src/trader/ledger/lock.py` (package root): `InstanceLockError`, `InstanceLock`.
+  - `src/trader/ledger/write/__init__.py`: the order-outcome constants, `_now` and the `Ledger` class
+    (including the reads the bot itself uses, which are `Ledger` methods).
+- `src/trader/ledger/read/__init__.py`: `connect_ro` and `read_table`, the dashboard's SQL from
+  `nba_trading/dashboard/data.py` (B8). `data.py` keeps the pandas side and calls `read_table`;
+  `app.py` takes `connect_ro` from `trader.ledger.read`.
+- `src/trader/ledger/control/__init__.py`: the pause and ack documents, bounded reads, the latch file
+  and `ControlPoller` from `nba_trading/control.py`.
+- `src/trader/ledger/replication/`: `snapshot.py` and `subscriber.py` whole; `store.py`
+  (`Store`, `LocalDirStore`, `S3Store`, limits), `publisher.py` (`publish_once`, `Publisher`,
+  `run_forever`, `status_healthy`) and `restore.py` (`restore`, `RestoreError`) without their
+  environment glue.
+- Importers: `main.py`, `portfolio.py`, the dashboard (`app.py`, `data.py`, `remote.py`) and every
+  test that used `Ledger` or the replication modules.
+- Tests now in `src/trader/ledger/tests/`: `test_ledger_migration.py`, `test_order_lifecycle.py`,
+  `test_replication_snapshot.py` and `test_replication_subscriber.py` whole, and the ledger-only parts of
+  `test_ledger.py`, `test_state_store.py`, `test_control.py`, `test_control_latch.py`,
+  `test_replication_store.py`, `test_replication_publisher.py`, `test_replication_restore.py` and
+  `test_replication_hardening.py`. Passing tests: 1,092 (1,091 plus one new test, below).
+
+Kept in `nba_trading` (glue that reads the environment or the bot's config, rule D1; steps 6 and 7
+move it into the apps):
+
+- `nba_trading/control.py`: the admin CLI (`python -m nba_trading.control status|pause|resume`),
+  `store_configured`, `build_store`.
+- `nba_trading/replication/store.py`: `store_from_env`, `control_store_from_env`, `any_env_set`.
+- `nba_trading/replication/publisher.py`: the CLI (`main`, `_env_float`) and `read_beacon`.
+- `nba_trading/replication/restore.py`: the CLI (`main`).
+- The module names stay, so every operator command, the compose `replicator` service and the docs'
+  runbooks work unchanged.
+- Tests that drive `nba_trading.main`, `config` or one of these command lines stay in
+  `nba_trading/tests` and import the moved helpers and fixtures (`FakeStore`, `_poller`, `env`, `world`,
+  `db`, `led`) from `trader.ledger.tests`.
+
+Design choices:
+
+- The package root holds what both sides need: `schema` (also used by the subscriber for the newest
+  schema version and by the snapshot check for the expected tables) and `lock` (used by the bot and by
+  restore). `read` and `replication` never import `write` (A10 holds through import-linter).
+- `read` has only the dashboard's queries for now. The bot's own reads stay `Ledger` methods; splitting
+  them out would change the class, which is not phase 1 work.
+- `read_table` returns `(columns, rows)`, not a DataFrame: the ledger may not import pandas (B4).
+- `ControlPoller` and `write_latch_file` take the kill-switch path; `Publisher` takes `on_alert` and
+  `read_alive` callbacks (A5). Without callbacks a `Publisher` only logs and reads liveness from the
+  ledger's kv row; the CLI passes `alerts.notify` and `read_beacon`, so the running replicator behaves as
+  before.
+- `control_store_from_env` moved next to `store_from_env` (both turn variables into a store). That
+  let the dashboard keep one fake per real module: its test fixture now registers the control fake as
+  `trader.ledger.control` and the subscriber fake as `trader.ledger.replication.subscriber`.
+
+`change:` commits, and why:
+
+- `change: pass the kill-switch path into the remote-pause poller and latch file`: the control code read
+  `config.KILL_SWITCH_FILE`; the ledger may not import config. Poller tests that do not involve main
+  use a tmp `kill_switch` fixture instead of the patched config.
+- `change: give the replication publisher alert and liveness callbacks`: A5 (it imported
+  `nba_trading.alerts` and `nba_trading.liveness`). Tests pass a recording callback instead of patching
+  `alerts.notify`; the beacon tests pass `read_beacon`; a new test checks that the CLI wires both
+  callbacks (this is the extra passing test).
+- `change: derive the replica's expected schema without the writing Ledger`: `snapshot.expected_schema`
+  built a throwaway `Ledger(":memory:")`, which would make replication import `write` (A10). It now runs
+  `SCHEMA` and the migration steps on an in-memory database: the same result, checked.
+- `change: build the control store next to the replication store`: see design choices.
+- `change: read ledger tables as plain rows in the dashboard data layer`: splits the SQL from
+  `pd.read_sql_query` so it can move. Frames are identical (values, dtypes, index and column types,
+  checked on seeded, empty and sparse ledgers). One visible difference: a read error reaches `app.py` as
+  the sqlite3 error itself rather than pandas' `DatabaseError` wrapper; the app already catches
+  `sqlite3.Error`, so only the class name in the "could not be read yet" banner can differ.
+- `change: reference the soon-moved ledger, control and read names directly`: code and tests that stay
+  in `nba_trading` used moved names through a module alias that stays (`control.ControlPoller`,
+  `data.connect_ro`), which a pure move cannot rewrite; they now import the names. The pure `Ledger`
+  tests got a `led` fixture without the `main.LEDGER` patch. The subscriber's subprocess import check
+  also rejects `trader.kalshi`, and the dashboard's real-modules subprocess test gets `src/` on its path.
+- `change: give two subprocess tests an import path that does not depend on their location` and
+  `change: find the repo root without sys.path in the subscriber import check`: the subscriber check
+  found the repo root by counting directories up from its own file, which breaks when it moves; the
+  first fix used `sys.path`, which E1 forbids under `src/`, so the second walks up to the repo root
+  instead. The dashboard's credential-isolation run of the app also gets `src/` on PYTHONPATH, as the
+  frontend image has.
+- `change: point the docs at the ledger's new home`: README package table, `design-replication.md`,
+  `design-g4-reconciliation.md`, `system-architecture.md`, `frontend-deployment.md`.
+- `change: log step 3 ledger`: this entry.
+
+Later:
+
+- CI (protected) imports `nba_trading.replication.subscriber` in its frontend import check; that module
+  is now `trader.ledger.replication.subscriber`. A person must update `.github/workflows/ci.yml`.
+- The glue imports two private helpers from `trader.ledger.control` (`_now_iso`, `_one_line`) for the
+  CLI output, and the publisher CLI logs through the moved module's `logger`, so its log lines are now
+  named `trader.ledger.replication.publisher`. Both go away when the glue moves into the apps.
+- `nba_trading/control.py` still turns the pause into the bot's kill switch through `config`; the engine
+  step should own the kill-switch path and pass it in, as `main.py` does now.
+- Images were not built (no Docker here). Both already copy `src/`, so no Dockerfile change was needed.
+- `src/trader/ledger/tests/test_replication_hardening.py` keeps a few unused imports it had before the
+  move (pyflakes); left as they were.
