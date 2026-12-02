@@ -224,7 +224,9 @@ def normalize_settlement(s):
     }
 
 
-class KalshiClient:
+class KalshiSession:
+    """Signing, the HTTP session (GET retries) and signed-GET plumbing shared by reads and trades."""
+
     def __init__(self, base_url, key_id, key_file_path, timeout=10):
         self.base_url = base_url.rstrip('/') 
         self.timeout = timeout
@@ -288,6 +290,44 @@ class KalshiClient:
             "KALSHI-ACCESS-TIMESTAMP": timestamp,
             "Content-Type": "application/json"
         }
+
+    def _get_json(self, path, params=None, not_found_ok=False):
+        """Signed GET. The signature covers `path` only (no query string). Raises on
+        errors; returns None on HTTP 404 only when `not_found_ok`."""
+        headers = self._sign_request("GET", path)
+        kwargs = {"params": params} if params else {}
+        resp = self.session.get(f"{self.base_url}{path}", headers=headers,
+                                timeout=self.timeout, **kwargs)
+        if not_found_ok and resp.status_code == 404:
+            return None
+        resp.raise_for_status()
+        body = resp.json()
+        if not isinstance(body, dict):
+            raise ValueError(f"GET {path}: expected a JSON object, got {type(body).__name__}")
+        return body
+
+    def _get_paginated(self, path, key, params=None, max_pages=None):
+        """Follow `cursor` until exhausted; returns the concatenated `key` rows (dicts only).
+        Raises if more than `max_pages` pages are needed or the cursor repeats."""
+        max_pages = max_pages or MAX_PAGES
+        params = dict(params or {})
+        params.setdefault("limit", PAGE_LIMIT)
+        rows, seen = [], set()
+        for _ in range(max_pages):
+            body = self._get_json(path, params)
+            rows.extend(r for r in (body.get(key) or []) if isinstance(r, dict))
+            cursor = body.get("cursor") or None
+            if not cursor:
+                return rows
+            if cursor in seen:
+                raise RuntimeError(f"GET {path}: pagination cursor repeated ({cursor!r})")
+            seen.add(cursor)
+            params["cursor"] = cursor
+        raise RuntimeError(f"GET {path}: more than {max_pages} pages; refusing to return a truncated list")
+
+
+class KalshiReader(KalshiSession):
+    """Read-only endpoints. GET only; nothing here can place, amend or cancel an order."""
 
     def fetch_nba_markets(self, raise_on_error=False):
         """Fetches active NBA Game Winner markets.
@@ -390,6 +430,85 @@ class KalshiClient:
         except Exception as e:
             return None
 
+    def get_order_status(self, order_id):
+        path = f"/portfolio/orders/{order_id}"
+        headers = self._sign_request("GET", path)
+        try:
+            resp = self.session.get(f"{self.base_url}{path}", headers=headers, timeout=self.timeout)
+            resp.raise_for_status()
+            return resp.json().get("order", {})
+        except Exception:
+            return None
+
+    # ------------------------------------------------------------------
+    # Read-only reconciliation endpoints (docs/design-g4-reconciliation.md s4).
+    # These RAISE on any network / HTTP error: None / [] mean a CONFIRMED
+    # not-found / empty, never "could not ask". GET only; nothing here can
+    # place, amend or cancel an order.
+    # ------------------------------------------------------------------
+
+    def get_order(self, order_id):
+        """GET /portfolio/orders/{order_id} -> normalized order dict, or None on HTTP 404."""
+        body = self._get_json(f"/portfolio/orders/{order_id}", not_found_ok=True)
+        if body is None:
+            return None
+        order = body.get("order")
+        if not isinstance(order, dict) or not order:
+            return None
+        return normalize_order(order)
+
+    def get_order_by_client_id(self, client_order_id, ticker=None, include_historical=True):
+        """Find an order by our client_order_id. Returns the normalized order or None.
+
+        The orders endpoint has NO client_order_id filter, so list orders (filtered by
+        `ticker` when given, once per status: resting/executed/canceled), following
+        pagination, and match locally; if still unmatched and `include_historical`,
+        also scan GET /historical/orders. None is returned only after every listing
+        completed without error; any failure raises so a lookup problem is never
+        mistaken for "the order does not exist".
+        """
+        if not client_order_id:
+            raise ValueError("client_order_id is required")
+        base = {"ticker": ticker} if ticker else {}
+        scans = [("/portfolio/orders", {**base, "status": s}) for s in ORDER_STATUSES]
+        if include_historical:
+            scans.append(("/historical/orders", dict(base)))
+        for path, params in scans:
+            for o in self._get_paginated(path, "orders", params):
+                if o.get("client_order_id") == client_order_id:
+                    return normalize_order(o)
+        return None
+
+    def list_fills(self, ticker=None, order_id=None, min_ts=None):
+        """GET /portfolio/fills (paginated) -> list of normalized fills."""
+        params = {}
+        if ticker:
+            params["ticker"] = ticker
+        if order_id:
+            params["order_id"] = order_id
+        if min_ts is not None:
+            params["min_ts"] = _unix_ts(min_ts)
+        return [normalize_fill(f) for f in self._get_paginated("/portfolio/fills", "fills", params)]
+
+    def list_positions_detailed(self, count_filter="position"):
+        """GET /portfolio/positions (paginated) -> normalized market positions.
+
+        `count_filter="position"` asks Kalshi for markets with a non-zero position only;
+        pass None to omit the filter."""
+        params = {"count_filter": count_filter} if count_filter else {}
+        rows = self._get_paginated("/portfolio/positions", "market_positions", params)
+        return [normalize_position(p) for p in rows]
+
+    def list_settlements(self, min_ts=None):
+        """GET /portfolio/settlements (paginated) -> normalized settlement records."""
+        params = {"min_ts": _unix_ts(min_ts)} if min_ts is not None else {}
+        return [normalize_settlement(s)
+                for s in self._get_paginated("/portfolio/settlements", "settlements", params)]
+
+
+class KalshiClient(KalshiReader):
+    """The full client: every read, plus order placement and cancellation."""
+
     @staticmethod
     def _to_v2_leg(action, side, price_cents):
         """Map (buy/sell, yes/no, price) onto V2's single YES-leg book.
@@ -470,16 +589,6 @@ class KalshiClient:
             logging.error(f"Connection Error: {e}")
             return None
 
-    def get_order_status(self, order_id):
-        path = f"/portfolio/orders/{order_id}"
-        headers = self._sign_request("GET", path)
-        try:
-            resp = self.session.get(f"{self.base_url}{path}", headers=headers, timeout=self.timeout)
-            resp.raise_for_status()
-            return resp.json().get("order", {})
-        except Exception:
-            return None
-
     def cancel_order(self, order_id, market_ticker=None):
         """Cancel via V2 (DELETE /portfolio/events/orders/{order_id}).
 
@@ -504,102 +613,3 @@ class KalshiClient:
             return False
         except Exception:
             return False
-
-    # ------------------------------------------------------------------
-    # Read-only reconciliation endpoints (docs/design-g4-reconciliation.md s4).
-    # These RAISE on any network / HTTP error: None / [] mean a CONFIRMED
-    # not-found / empty, never "could not ask". GET only; nothing here can
-    # place, amend or cancel an order.
-    # ------------------------------------------------------------------
-
-    def _get_json(self, path, params=None, not_found_ok=False):
-        """Signed GET. The signature covers `path` only (no query string). Raises on
-        errors; returns None on HTTP 404 only when `not_found_ok`."""
-        headers = self._sign_request("GET", path)
-        kwargs = {"params": params} if params else {}
-        resp = self.session.get(f"{self.base_url}{path}", headers=headers,
-                                timeout=self.timeout, **kwargs)
-        if not_found_ok and resp.status_code == 404:
-            return None
-        resp.raise_for_status()
-        body = resp.json()
-        if not isinstance(body, dict):
-            raise ValueError(f"GET {path}: expected a JSON object, got {type(body).__name__}")
-        return body
-
-    def _get_paginated(self, path, key, params=None, max_pages=None):
-        """Follow `cursor` until exhausted; returns the concatenated `key` rows (dicts only).
-        Raises if more than `max_pages` pages are needed or the cursor repeats."""
-        max_pages = max_pages or MAX_PAGES
-        params = dict(params or {})
-        params.setdefault("limit", PAGE_LIMIT)
-        rows, seen = [], set()
-        for _ in range(max_pages):
-            body = self._get_json(path, params)
-            rows.extend(r for r in (body.get(key) or []) if isinstance(r, dict))
-            cursor = body.get("cursor") or None
-            if not cursor:
-                return rows
-            if cursor in seen:
-                raise RuntimeError(f"GET {path}: pagination cursor repeated ({cursor!r})")
-            seen.add(cursor)
-            params["cursor"] = cursor
-        raise RuntimeError(f"GET {path}: more than {max_pages} pages; refusing to return a truncated list")
-
-    def get_order(self, order_id):
-        """GET /portfolio/orders/{order_id} -> normalized order dict, or None on HTTP 404."""
-        body = self._get_json(f"/portfolio/orders/{order_id}", not_found_ok=True)
-        if body is None:
-            return None
-        order = body.get("order")
-        if not isinstance(order, dict) or not order:
-            return None
-        return normalize_order(order)
-
-    def get_order_by_client_id(self, client_order_id, ticker=None, include_historical=True):
-        """Find an order by our client_order_id. Returns the normalized order or None.
-
-        The orders endpoint has NO client_order_id filter, so list orders (filtered by
-        `ticker` when given, once per status: resting/executed/canceled), following
-        pagination, and match locally; if still unmatched and `include_historical`,
-        also scan GET /historical/orders. None is returned only after every listing
-        completed without error; any failure raises so a lookup problem is never
-        mistaken for "the order does not exist".
-        """
-        if not client_order_id:
-            raise ValueError("client_order_id is required")
-        base = {"ticker": ticker} if ticker else {}
-        scans = [("/portfolio/orders", {**base, "status": s}) for s in ORDER_STATUSES]
-        if include_historical:
-            scans.append(("/historical/orders", dict(base)))
-        for path, params in scans:
-            for o in self._get_paginated(path, "orders", params):
-                if o.get("client_order_id") == client_order_id:
-                    return normalize_order(o)
-        return None
-
-    def list_fills(self, ticker=None, order_id=None, min_ts=None):
-        """GET /portfolio/fills (paginated) -> list of normalized fills."""
-        params = {}
-        if ticker:
-            params["ticker"] = ticker
-        if order_id:
-            params["order_id"] = order_id
-        if min_ts is not None:
-            params["min_ts"] = _unix_ts(min_ts)
-        return [normalize_fill(f) for f in self._get_paginated("/portfolio/fills", "fills", params)]
-
-    def list_positions_detailed(self, count_filter="position"):
-        """GET /portfolio/positions (paginated) -> normalized market positions.
-
-        `count_filter="position"` asks Kalshi for markets with a non-zero position only;
-        pass None to omit the filter."""
-        params = {"count_filter": count_filter} if count_filter else {}
-        rows = self._get_paginated("/portfolio/positions", "market_positions", params)
-        return [normalize_position(p) for p in rows]
-
-    def list_settlements(self, min_ts=None):
-        """GET /portfolio/settlements (paginated) -> normalized settlement records."""
-        params = {"min_ts": _unix_ts(min_ts)} if min_ts is not None else {}
-        return [normalize_settlement(s)
-                for s in self._get_paginated("/portfolio/settlements", "settlements", params)]
