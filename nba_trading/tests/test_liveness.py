@@ -8,7 +8,8 @@ from datetime import datetime, timedelta, timezone
 
 from nba_trading import liveness
 from nba_trading.ledger import Ledger
-from nba_trading.replication import publisher, subscriber
+from nba_trading.replication import subscriber
+from nba_trading.replication.publisher import Publisher, read_beacon
 from nba_trading.replication.snapshot import read_manifest
 from nba_trading.replication.store import LocalDirStore
 
@@ -38,7 +39,8 @@ def test_the_beacon_does_not_make_the_replicator_upload_snapshots(tmp_path):
     Ledger(str(db)).close()
     store = LocalDirStore(str(tmp_path / "bucket"))
     t = [datetime(2026, 10, 29, 18, 0, 0, tzinfo=timezone.utc)]
-    pub = publisher.Publisher(store, str(db), tick_seconds=5, heartbeat_seconds=30, now=lambda: t[0])
+    pub = Publisher(store, str(db), tick_seconds=5, heartbeat_seconds=30, now=lambda: t[0],
+                    read_alive=read_beacon)
     assert pub.tick() is True                                              # first publish: a snapshot
     snapshots = len([k for k in store.list_keys("snapshots/")])
     for _ in range(12):                                                    # an hour of 5-min ticks with a live bot
@@ -54,7 +56,8 @@ def test_manifest_carries_the_freshest_beacon_on_both_paths(tmp_path):
     led = Ledger(str(db))
     store = LocalDirStore(str(tmp_path / "bucket"))
     t = [datetime(2026, 10, 29, 18, 0, 0, tzinfo=timezone.utc)]
-    pub = publisher.Publisher(store, str(db), tick_seconds=5, heartbeat_seconds=30, now=lambda: t[0])
+    pub = Publisher(store, str(db), tick_seconds=5, heartbeat_seconds=30, now=lambda: t[0],
+                    read_alive=read_beacon)
     liveness.touch(liveness.alive_path(str(db)), now=t[0])
     pub.tick()                                                             # snapshot path
     m1 = read_manifest(store)
@@ -78,7 +81,8 @@ def test_dead_bot_shows_as_silent_while_replication_stays_healthy(tmp_path):
     Ledger(str(db)).close()
     store = LocalDirStore(str(tmp_path / "bucket"))
     t = [datetime(2026, 10, 29, 18, 0, 0, tzinfo=timezone.utc)]
-    pub = publisher.Publisher(store, str(db), tick_seconds=5, heartbeat_seconds=10, now=lambda: t[0])
+    pub = Publisher(store, str(db), tick_seconds=5, heartbeat_seconds=10, now=lambda: t[0],
+                    read_alive=read_beacon)
     liveness.touch(liveness.alive_path(str(db)), now=t[0])                 # the bot writes once, then dies
     pub.tick()
     for _ in range(30):                                                    # 5 minutes of healthy replication

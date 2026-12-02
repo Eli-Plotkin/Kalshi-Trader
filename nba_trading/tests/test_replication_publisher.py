@@ -73,11 +73,16 @@ class SpyStore(LocalDirStore):
         return sum(1 for o, _k in self.ops if o == op)
 
 
+class Sent(list):
+    """An ``on_alert`` callback that records every (level, kind, message)."""
+
+    def __call__(self, level, kind, message):
+        self.append((level, kind, message))
+
+
 @pytest.fixture
-def sent(monkeypatch):
-    calls = []
-    monkeypatch.setattr(alerts, "notify", lambda level, kind, message: calls.append((level, kind, message)))
-    return calls
+def sent():
+    return Sent()
 
 
 @pytest.fixture
@@ -291,7 +296,7 @@ def test_missing_db_never_raises_and_recovers_when_it_appears(tmp_path, sent):
     store = SpyStore(tmp_path / "b")
     clock = Clock()
     db = str(tmp_path / "later.sqlite")
-    p = Publisher(store, db, now=clock)
+    p = Publisher(store, db, now=clock, on_alert=sent)
     assert p.tick() is False
     assert p.consecutive_failures == 1
     assert "No such file" in p.last_error or "does not exist" in p.last_error
@@ -331,7 +336,7 @@ def test_no_attempt_during_backoff_window(env):
 def test_alert_after_silence_once_per_cooldown_then_recovery(env, sent):
     env.store.fail["list_keys"] = ConnectionError("bucket unreachable")
     env.store.fail["get_bytes"] = ConnectionError("bucket unreachable")
-    p = make_pub(env, tick_seconds=5, alert_after_seconds=120, alert_cooldown_seconds=600)
+    p = make_pub(env, tick_seconds=5, alert_after_seconds=120, alert_cooldown_seconds=600, on_alert=sent)
     for _ in range(40):                                   # ~100 s of failures: below the threshold
         p.tick()
         env.clock.advance(5)
@@ -363,7 +368,7 @@ def test_alert_after_silence_once_per_cooldown_then_recovery(env, sent):
 
 
 def test_short_blip_sends_no_recovery_notice(env, sent):
-    p = make_pub(env, tick_seconds=5)
+    p = make_pub(env, tick_seconds=5, on_alert=sent)
     p.tick()
     env.led.record_event("INFO", "x", "y")
     env.store.fail["put_file"] = ConnectionError("blip")
@@ -376,10 +381,10 @@ def test_short_blip_sends_no_recovery_notice(env, sent):
     p.close()
 
 
-def test_notify_exceptions_are_swallowed(env, monkeypatch):
-    monkeypatch.setattr(alerts, "notify", lambda *a: (_ for _ in ()).throw(RuntimeError("boom")))
+def test_notify_exceptions_are_swallowed(env):
     env.store.fail["list_keys"] = ConnectionError("x")
-    p = make_pub(env, tick_seconds=1, alert_after_seconds=0)
+    p = make_pub(env, tick_seconds=1, alert_after_seconds=0,
+                 on_alert=lambda *a: (_ for _ in ()).throw(RuntimeError("boom")))
     p.tick()                                               # must not raise
     p.close()
 
@@ -469,6 +474,17 @@ def test_cli_disabled_and_failure_exit_codes(env, monkeypatch, tmp_path):
     assert pubmod.main(["--once", "--db", env.db]) == 2
     monkeypatch.setenv("REPLICATION_LOCAL_DIR", str(tmp_path / "b2"))
     assert pubmod.main(["--once", "--db", str(tmp_path / "missing.sqlite")]) == 1
+
+
+def test_cli_loop_sends_alerts_and_reads_the_liveness_beacon(env, monkeypatch, tmp_path):
+    """The bot-side wiring of the publisher's callbacks: alerts go to alerts.notify and the liveness
+    stamp comes from the bot's beacon file."""
+    seen = {}
+    monkeypatch.setenv("REPLICATION_LOCAL_DIR", str(tmp_path / "loop-bucket"))
+    monkeypatch.delenv("REPLICATION_BUCKET", raising=False)
+    monkeypatch.setattr(pubmod, "run_forever", lambda store, db_path, **kw: seen.update(kw))
+    assert pubmod.main(["--db", env.db]) == 0
+    assert seen["on_alert"] is alerts.notify and seen["read_alive"] is pubmod.read_beacon
 
 
 def test_cli_healthcheck(env, monkeypatch, tmp_path):

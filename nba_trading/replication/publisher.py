@@ -11,7 +11,7 @@ Runs as its own process next to the bot:  ``python -m nba_trading.replication.pu
   data age stays small without re-uploading the database.
 * Publish order is the correctness rule: snapshot object (immutable key) FIRST, ``latest.json`` LAST.
 * Failures never escape: log, back off (capped at 30 s), keep trying; alert after ``alert_after``
-  seconds without a success and send a recovery notice.
+  seconds without a success and send a recovery notice (through the ``on_alert`` callback).
 """
 
 from __future__ import annotations
@@ -100,13 +100,19 @@ def _atomic_write_json(path, payload):
 
 
 class Publisher:
-    """Stateful loop around ``publish_once``. ``tick()`` never raises."""
+    """Stateful loop around ``publish_once``. ``tick()`` never raises.
+
+    ``on_alert(level, kind, message)`` receives the stale / recovered alerts (None: log only).
+    ``read_alive(db_path)`` returns the bot's liveness stamp from outside the ledger, or None; when it
+    is missing or returns nothing, the ledger's own kv ``bot_alive_at`` row is used.
+    """
 
     def __init__(self, store: Store, db_path: str, *, tick_seconds: float = DEFAULT_TICK_SECONDS,
                  heartbeat_seconds: float = DEFAULT_HEARTBEAT_SECONDS, keep: int = DEFAULT_KEEP,
                  alert_after_seconds: float = DEFAULT_ALERT_AFTER_SECONDS,
                  alert_cooldown_seconds: float = DEFAULT_ALERT_COOLDOWN_SECONDS,
-                 status_file: Optional[str] = None, now=None, workdir: Optional[str] = None):
+                 status_file: Optional[str] = None, now=None, workdir: Optional[str] = None,
+                 on_alert=None, read_alive=None):
         self.store = store
         self.db_path = db_path
         self.tick_seconds = float(tick_seconds)
@@ -116,6 +122,8 @@ class Publisher:
         self.alert_cooldown = float(alert_cooldown_seconds)
         self.status_file = status_file
         self.workdir = workdir
+        self._on_alert = on_alert
+        self._alive_reader = read_alive
         self._now = now or utcnow
         self._conn = None
         self._conn_id = None
@@ -147,13 +155,13 @@ class Publisher:
         return self._conn.execute("PRAGMA data_version").fetchone()[0]
 
     def _read_alive(self):
-        """The bot's liveness stamp: the beacon file next to the ledger (nba_trading/liveness.py), else
-        the legacy kv row. None if neither is readable. Never raises."""
+        """The bot's liveness stamp: what ``read_alive`` returns (the beacon file next to the ledger),
+        else the legacy kv row. None if neither is readable. Never raises."""
         try:
-            from nba_trading import liveness
-            stamp = liveness.read(liveness.alive_path(self.db_path))
-            if stamp:
-                return stamp
+            if self._alive_reader is not None:
+                stamp = self._alive_reader(self.db_path)
+                if stamp:
+                    return stamp
         except Exception:
             pass
         try:
@@ -257,10 +265,11 @@ class Publisher:
                      f"ledger replication has not succeeded for {int(silent)}s "
                      f"({self.consecutive_failures} failures); last error: {self.last_error}")
 
-    @staticmethod
-    def _notify(level, kind, message):
+    def _notify(self, level, kind, message):
+        if self._on_alert is None:
+            return
         try:
-            alerts.notify(level, kind, message)
+            self._on_alert(level, kind, message)
         except Exception as exc:                        # notify never raises, but be sure
             logger.warning("replication alert failed: %s", exc)
 
@@ -322,6 +331,12 @@ def status_healthy(status_file, max_age_seconds=DEFAULT_ALERT_AFTER_SECONDS, now
 
 # --- CLI -----------------------------------------------------------------------------------------
 
+def read_beacon(db_path):
+    """The bot's liveness beacon next to the ledger (nba_trading/liveness.py), or None."""
+    from nba_trading import liveness
+    return liveness.read(liveness.alive_path(db_path))
+
+
 def _env_float(name, default):
     try:
         return float(os.environ.get(name, "") or default)
@@ -364,7 +379,8 @@ def main(argv=None):
     run_forever(store, db_path,
                 tick_seconds=_env_float("REPLICATION_TICK_SECONDS", DEFAULT_TICK_SECONDS),
                 heartbeat_seconds=_env_float("REPLICATION_HEARTBEAT_SECONDS", DEFAULT_HEARTBEAT_SECONDS),
-                keep=keep, alert_after_seconds=alert_after, status_file=status_file)
+                keep=keep, alert_after_seconds=alert_after, status_file=status_file,
+                on_alert=alerts.notify, read_alive=read_beacon)
     return 0
 
 
