@@ -1,8 +1,4 @@
-import requests
 from datetime import datetime
-
-# Official NBA CDN Endpoint
-NBA_SCOREBOARD_URL = "https://cdn.nba.com/static/json/staticData/scheduleLeagueV2.json"
 
 
 def parse_event_ticker(event_ticker):
@@ -22,15 +18,3 @@ def parse_event_ticker(event_ticker):
     matchup = tuple(sorted((teams_str[:3], teams_str[3:])))
 
     return target_date, matchup
-
-def get_season_schedule_map():
-    try:
-        resp = requests.get(NBA_SCOREBOARD_URL, timeout=10)
-        resp.raise_for_status()
-        data = resp.json()
-
-        return data.get("leagueSchedule")
-    
-    except Exception as e:
-        print(f"Failed to fetch schedule for NBA: {e}")
-        return None
