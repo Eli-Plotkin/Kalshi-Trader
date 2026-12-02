@@ -9,7 +9,8 @@ import os
 
 import pytest
 
-from nba_trading import control, cycle, health, killswitch, orders, planner, runner, state
+from nba_trading import control as admin
+from nba_trading import cycle, health, killswitch, orders, planner, runner, state
 from nba_trading.replication import store as replicate
 from nba_trading.tests.fakes import use_kill_switch, use_settings
 from nba_trading.replication.store import control_store_from_env
@@ -77,7 +78,7 @@ def test_admin_resume_lets_a_running_bot_trade_again():
     try:
         orig = replicate.build_store
         replicate.build_store = lambda: s
-        assert control.main(["resume"], out=out) == 0
+        assert admin.main(["resume"], out=out) == 0
     finally:
         replicate.build_store = orig
         del os.environ["CONTROL_LOCAL_DIR"]
@@ -379,7 +380,7 @@ def test_control_store_s3_uses_control_credentials_and_default_prefix(monkeypatc
 def _cli(argv, store, monkeypatch):
     monkeypatch.setattr(replicate, "build_store", lambda: store)
     out = io.StringIO()
-    return control.main(argv, out=out), out.getvalue()
+    return admin.main(argv, out=out), out.getvalue()
 
 
 def test_resume_clears_remote_first_and_removes_local_only_after(monkeypatch):

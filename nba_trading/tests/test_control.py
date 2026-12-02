@@ -10,7 +10,8 @@ import os
 
 import pytest
 
-from nba_trading import control, cycle, killswitch, state
+from nba_trading import control as admin
+from nba_trading import cycle, killswitch, state
 from nba_trading.replication import store as replicate
 from nba_trading.tests.fakes import use_kill_switch, use_settings
 from nba_trading.tests.test_main import FakeClient, FakeScheduler, env  # noqa: F401  (fixtures)
@@ -161,7 +162,7 @@ def test_frontend_credential_cannot_resume_the_bot_end_to_end():
 def _cli(argv, store, monkeypatch):
     monkeypatch.setattr(replicate, "build_store", lambda: store)
     out = io.StringIO()
-    rc = control.main(argv, out=out)
+    rc = admin.main(argv, out=out)
     return rc, out.getvalue()
 
 
@@ -210,7 +211,7 @@ def test_cli_pause_with_unbuildable_store_still_pauses_locally(tmp_path, monkeyp
         raise RuntimeError("no creds")
     monkeypatch.setattr(replicate, "build_store", boom)
     out = io.StringIO()
-    assert control.main(["pause"], out=out) == 1 and f.exists()
+    assert admin.main(["pause"], out=out) == 1 and f.exists()
 
 
 def test_cli_resume_with_unbuildable_store_touches_nothing(tmp_path, monkeypatch):
@@ -221,7 +222,7 @@ def test_cli_resume_with_unbuildable_store_touches_nothing(tmp_path, monkeypatch
     def boom():
         raise RuntimeError("no creds")
     monkeypatch.setattr(replicate, "build_store", boom)
-    assert control.main(["resume"], out=io.StringIO()) == 2 and f.exists()
+    assert admin.main(["resume"], out=io.StringIO()) == 2 and f.exists()
 
 
 def test_build_store_is_none_when_unconfigured(monkeypatch):
