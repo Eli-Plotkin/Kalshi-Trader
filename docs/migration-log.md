@@ -510,3 +510,96 @@ Later:
 - Moved as is: `orders._kalshi_holdings` has no caller; some continuation lines in the split modules are no
   longer aligned after qualification; `test_settings_parity.py`'s comment about conftest patching the lookup
   delay on the old module is now stale (it no longer does; the comparison still passes).
+
+### Step: 7 dashboard
+
+Moved (one `move:` commit, checked by H3; `nba_trading/dashboard/` is gone):
+
+- `nba_trading/dashboard/{app,auth,data,freshness,remote}.py` -> `src/trader/dashboard/`. Run with
+  `streamlit run src/trader/dashboard/app.py` and `src` on `PYTHONPATH` (the Makefile and the frontend image
+  set it). The frontend image's CMD follows.
+- Tests:
+  - `src/trader/dashboard/tests/`: `test_freshness.py` whole; `test_data.py` (the four `test_dashboard.py` tests
+    that need no seeded ledger); `test_remote.py` (from `test_dashboard_remote.py`: the fixtures and helpers, the
+    unit tests of `auth` and `remote`, the source scan, the subprocess run of the app without Kalshi credentials,
+    the packaging and docs checks, the login-budget tests).
+  - `tests/integration/test_dashboard.py`: every test that seeds a ledger with `trader.ledger.write.Ledger` (most of
+    both files: they render the app over a written ledger) or uses engine modules (the real-modules import check
+    and the end-to-end publisher -> bucket -> subscriber -> dashboard test). It imports the remote fixtures (`env`,
+    `fake_clock`) and helpers from `trader.dashboard.tests.test_remote`.
+- Passing tests: 1,142 (1,113 plus 29 new, below). No test was skipped or removed.
+
+Why so many dashboard tests are integration tests: A7 forbids `trader.ledger.write` in `trader.dashboard`, tests
+included (import-linter checks `trader.dashboard.tests` too). Seeding through raw SQL instead would have rewritten
+the fixtures; seeding through the real writer is part of what they check, so they moved whole to
+`tests/integration/` (F2).
+
+Design choices:
+
+- `trader.dashboard.settings`: a frozen `Settings` (`LEDGER_FILE`, `KILL_SWITCH_FILE`, `MAX_DRAWDOWN_PCT`,
+  `MAX_EXPOSURE_PCT`, the only `config` values the app used) and `load_settings(environ=None)`, the engine's
+  pattern. The app calls it once at the top of each Streamlit run (a run is the app's startup; D2). Same
+  variables, defaults (the kill switch at the repo root, three levels above `src/trader/dashboard/`) and
+  strictness as `config`/`strategy_config`.
+- `trader.dashboard.stores`: the dashboard's own copy of `store_from_env` and `control_store_from_env` (the
+  REPLICATION_*/CONTROL_* glue). A1 forbids importing `trader.engine.replicate`. Moving the builders into
+  `trader.ledger` with the environment passed in was the other option (step 6's note), but it would have put the
+  variable names inside the ledger, which D1 keeps out. The cost is about 40 duplicated lines, so an integration
+  test (`tests/integration/test_store_env_parity.py`) checks that both copies give the same store in every
+  configuration case. `remote.py` still imports it lazily, so it imports without boto3.
+- The DASHBOARD_* variables stay read by `remote` and `auth` inside their functions, as before; folding them into
+  `Settings` would change those modules' interfaces and tests, so it is left for later.
+- `settings.py` and `stores.py` were created in `src/trader/dashboard/` before the move (old code may import new
+  code), so their repo-root and import paths never had to change in a `move:` commit.
+
+`change:` commits, and why:
+
+- `change: let the dashboard catch ledger read errors as trader.ledger.read.ReadError`: the app imported `sqlite3`
+  only for `except sqlite3.Error` (B8). `ReadError` is that same class, so nothing changes. New
+  `src/trader/ledger/tests/test_read.py` (2 tests).
+- `change: give the dashboard its own settings loader instead of nba_trading.config`: A7 and D2. The kill-switch
+  tests set `KILL_SWITCH_FILE` in the environment instead of patching `config`. New: 7 tests of the loader and a
+  parity test in `nba_trading/tests/test_settings_parity.py` (the loader equals `config` on the test environment).
+  Visible difference: the dashboard no longer imports `config`, so a malformed `STRATEGY_PRICE_MIN`,
+  `_PRICE_MAX`, `_BANKROLL_FRACTION` or `_LIMIT_BUFFER_CENTS` no longer stops it (it never used them); the two
+  limits it shows are still strict.
+- `change: build the dashboard's stores from the environment in trader.dashboard.stores`: see design choices. The
+  remote tests fake `trader.dashboard.stores` where they faked `trader.engine.replicate`. New: 10 tests of the
+  copy, 9 parity cases.
+- `change: keep every engine module out of the dashboard in its isolation tests`: now that the dashboard needs no
+  engine module, the source scan and the subprocess `sys.modules` scan reject any `trader.engine` module, and the
+  blocked-imports run blocks all of them (`ENGINE_MODULES`), not only the bot's.
+- `change: drop the dashboard's sys.path edit and find its files without fixed paths in the tests`: E1 (the
+  `sys.path.insert` in `app.py`; also a `skipif` in the end-to-end test that called `__import__` to see whether
+  the control modules existed yet, always false now, so the test already always ran). The tests find `app.py`,
+  `auth.py` and `remote.py` from the imported modules and the repo root by walking up to `pyproject.toml`, so the
+  move did not have to change those expressions.
+- `change: the frontend image copies only src/ now that the dashboard is trader.dashboard`: `Dockerfile.frontend`
+  drops `nba_trading/` and `strategy_config.py`, `PYTHONPATH=/app/src`. The subprocess credential-isolation run
+  now has only `src/` on its path, like the image, so it also proves the app needs no old package. The packaging
+  test checks that every `COPY` source exists rather than naming the old ones.
+- `change: point the docs at the dashboard's new home in trader.dashboard`: README (package table, run command),
+  `architecture.md`, `frontend-deployment.md`, `system-architecture.md`, `design-replication.md`.
+- `change: log step 7 dashboard`: this entry.
+
+Not deleted, because tests still use them (deleting would mean deleting tests):
+
+- `nba_trading/config.py` (used by nothing but `nba_trading/tests/test_config.py` and the parity tests),
+  `kalshi/config.py` (parity test only) and `strategy_config.py` (also `misprice_discovery/`). Removing them means
+  removing `test_config.py` and `test_settings_parity.py` (4 tests), which a person should decide; `nba_trading/`
+  is otherwise empty. The Makefile's fake credentials can go with `kalshi/config.py`.
+
+Later:
+
+- CI (protected) still imports `nba_trading.dashboard.*`, `nba_trading.control` and
+  `nba_trading.replication.subscriber` in the frontend import check and the frontend image check. New names:
+  `trader.dashboard.{data,freshness,auth,remote,settings,stores}`, `trader.ledger.control`,
+  `trader.ledger.replication.subscriber`. A person updates `.github/workflows/ci.yml`.
+- Streamlit Community Cloud (an optional route in `frontend-deployment.md`) needs `src` on `PYTHONPATH`; the old
+  `sys.path` insert only added the repo root, so this route has needed it since step 3. The doc now says so.
+- The frontend image still copies all of `src/` (engine and Kalshi client code included, though never imported);
+  it could copy only `trader/{core,ledger,dashboard}`. Images not built (no Docker here).
+- Unused imports kept from before the move: `shutil` in `test_remote.py` (pyflakes).
+- `tests/integration/test_dashboard.py` imports `trader.dashboard.tests.test_remote`, which calls
+  `pytest.importorskip("streamlit")` at import: without streamlit the whole file is skipped, including the
+  ledger-only data tests (before, only the remote file was). Streamlit is installed wherever the tests run.
