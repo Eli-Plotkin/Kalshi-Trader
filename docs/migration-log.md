@@ -7,6 +7,121 @@ passes every rule, with behavior unchanged.
 Each step appends a section below: what moved where, the commits, anything not done, and any rule
 that blocked correct work (rule ID, file, why). The reviewer's findings follow each step.
 
+## Morning summary
+
+Written 2026-12-02 for the owner reviewing `restructure`. The run did not stop: all 9 steps are done, each passed
+`make check` and its review. 69 commits on `main..HEAD` (68 across the steps plus `749ac45`, which started this log).
+**No rule blocked correct work in any step**, so there are no blockers to list.
+
+`make check` on the final commit (`9b46399` plus this entry): **passed**. All 10 import-linter contracts kept,
+1,176 tests passed (floor 1,091), commit check ok.
+
+### Steps
+
+| Step | Status | Commits | Tests after |
+|---|---|---|---|
+| 1 core | done | 3 (`fe3cde7`..`0a5a3ce`) | 1,091 |
+| 2 kalshi | done after one review fix | 8 (`5443263`..`01c8369`) | 1,091 |
+| 3 ledger | done | 11 (`6c3f361`..`de304e5`) | 1,092 |
+| 4 strategies | done | 5 (`9542d4f`..`3e4523b`) | 1,093 |
+| 5 engine support | done | 7 (`df52caf`..`52362aa`) | 1,112 |
+| 6 engine core | done | 11 (`83518ea`..`4c4c2ea`) | 1,113 |
+| 7 dashboard | done | 9 (`7916111`..`c608c7e`) | 1,142 |
+| 8 discovery | done | 8 (`3a7451d`..`2bda9e6`) | 1,176 |
+| 9 cleanup | done | 6 (`9cfb2ca`..`9b46399`) | 1,176 |
+
+The one blocking review finding of the run (step 2: the dashboard isolation test blocked only the parent
+`trader.kalshi`, so an already-cached `trader.kalshi.trade` could still be imported) was fixed in `905f47b`.
+
+### Reviewer issues not fixed
+
+All minor. Checked against the tree at `9b46399`; issues later fixed are left out (for example the stale paths in
+`system-architecture.md` and `design-g4-reconciliation.md`, fixed in step 9).
+
+- **Never built:** neither Docker image was built in any step (no Docker here). Step 9 import-checked each image's
+  file set (37 bot modules, 17 dashboard modules). Build both once.
+- **CI will fail:** `.github/workflows/ci.yml` (protected) still imports old module names (see "What to do next").
+- **Old names in files agents may not edit or read:** `.env.example` (lines 1, 8, 12 to 14, 23, 42 to 43, and 74
+  `python -m nba_trading.control resume` -> `python -m trader.engine.admin resume`), `pyproject.toml` `testpaths`,
+  `Makefile` `TEST_ENV`, `scripts/gates` `LEGACY`/`ROOTS`, and the status line in `docs/repo-structure.md`.
+- **Spec table vs instructions:** `docs/repo-structure.md` says the implied ask goes to core; it went to
+  `trader.strategies.favorite_band` as the step 4 instructions said. Make the spec table match, or move it in phase 2.
+- **`src/trader/core/fees.py`:** still float math then `math.ceil` with a -1e-9 nudge, not integer cents with explicit
+  rounding (phase 2).
+- **`src/trader/ledger/replication/publisher.py`:** the `Publisher` docstring says `on_alert=None` means "log only",
+  but `_notify` returns silently, so stale/recovered alerts are dropped. Production passes `alerts.notify`, so only the
+  wording or the behavior needs fixing.
+- **`src/trader/ledger/control/__init__.py`:** `ControlPoller` now fixes the kill-switch path at construction instead
+  of reading config on every poll (same in production, since the path is constant).
+- **`src/trader/engine/state.py`:** jobs read settings from the module global `state.SETTINGS` instead of receiving
+  them as arguments (a strict reading of D2 objects). Deferred to phase 2 run contexts.
+- **Visible behavior differences, all logged:** preflight now stops on a malformed `STRATEGY_*` or control value
+  (step 5); the publisher validates settings and `KALSHI_ENV` only when it starts its loop, and the admin CLI rejects an
+  unknown `KALSHI_ENV` (step 6); a dashboard ledger read error now shows the `sqlite3` class name rather than pandas'
+  (step 3); the dashboard no longer fails on a malformed `STRATEGY_*` value it never used (step 7); the volatility
+  script fetches schedules through the shared fetcher and now gets playoff tip-off times (step 8).
+- **`src/trader/dashboard/app.py`:** `SETTINGS = load_settings()` runs at script top level (that is the Streamlit
+  app's startup); `remote.py` and `auth.py` read `DASHBOARD_*` directly inside functions, not through `Settings`.
+- **`tests/integration/test_dashboard.py`:** imports fixtures from a module that calls `pytest.importorskip("streamlit")`,
+  so without streamlit the ledger-only tests there are skipped too.
+- **Docstrings describing the target, not today:** `src/trader/kalshi/__init__.py` says it converts JSON into core
+  types (the client still returns dicts); `favorite_band/strategy.py` still says "the NBA price-segment bot".
+- **Layout choices noted by the reviewer:** the `trader.kalshi` root plumbing is in `session.py` and `convert.py`, not
+  the package `__init__`.
+- **Leftover lint:** unused `except ... as e` in `src/trader/kalshi/read/__init__.py` and
+  `src/trader/kalshi/trade/__init__.py` (pre-existing); unused `import pytest` in
+  `favorite_band/tests/test_strategy.py`; unused `import shutil` in `src/trader/dashboard/tests/test_remote.py`;
+  `trader.engine.orders._kalshi_holdings` has no callers.
+- **`archive/`:** `archive/autoresearch/harness.py` and its `conftest.py` still put `misprice_discovery/` on
+  `sys.path`, so that retired code no longer runs; comments in `archive/sportsbook_sourced/kalshi_feed.py:61` and its
+  test still cite `nba_trading/strategy.py`.
+- **Generated figures:** discovery's default figure paths now write into `src/trader/discovery/` (ignored by git and
+  Docker); two untracked PNGs sit there.
+- **Step 9 bookkeeping:** `tests/integration/test_dashboard.py` dropped the never-existing `nba_trading.executor` from
+  its blocked list; the step 9 entry does not say that `misprice_discovery/` was already gone (removed in step 8).
+
+### `change:` commits to read closely
+
+The `move:` commits (`cad73d2`, `64e69ba`, `6e93074`, `17ff957`, `9fb3abc`, `7599013`, `bdc3267`, `2dd8cb3`) were
+machine-checked by H3 as pure moves. These `change:` commits carry the real decisions, most important first:
+
+1. `470382d` with `9cfb2ca`: deletes the last 5 old tests (`test_config.py`, `test_settings_parity.py`) after adding 5
+   tests that pin the new loaders to the old modules' recorded values. **Needs your sign-off** under "never delete a
+   test".
+2. `52ffdb6`: splits the 1,450-line bot `main.py` into 9 modules plus `__main__`. The reviewer AST-compared it.
+3. `52b46e2` and `83518ea`: settings loaded once at startup into `state.SETTINGS`; `require_credentials=False` for the
+   publisher and admin.
+4. `703df0b`: the one real logic change: the volatility script now uses the shared NBA schedule fetcher. It has not been
+   run against the network; run `python -m trader.discovery.get_nba_volatility_data` once.
+5. `db24254`: the dashboard's own copy of the store builders (about 40 duplicated lines, held equal by
+   `tests/integration/test_store_env_parity.py`).
+6. `df52caf`, `fb9496b`, `ad5f516`: the three settings loaders (engine, dashboard, discovery).
+7. `055830a` and `2032d29`: alerts get settings through `configure()`; preflight reads `load_settings()` (stricter).
+8. `7c62137`, `6c3f361`, `e821b61`, `41012a9`: ledger groundwork (publisher callbacks, kill-switch path argument,
+   expected schema without the writer, dashboard reads as plain rows).
+9. `9542d4f` and `a765301`: the missing-orderbook warning moved to the caller; sizing split out before the move.
+10. `4b9411d`: `KalshiClient` split into session, reader and trading classes.
+11. `fe3cde7`, `cf1bc37`, `7e442a6`: image `PYTHONPATH` and COPY lines (unbuilt).
+12. `905f47b`, `4ecd473`, `1c5423b`: the dashboard isolation tests, now blocking every `trader.kalshi` and
+    `trader.engine` module.
+13. Deletions of dead code: `c8b981f` (NBA scoreboard functions), `3a7451d` (`get_season_schedule_map`).
+
+### What to do next
+
+1. **Update `.github/workflows/ci.yml`** before merging (exact lines and replacements under Step 9, "Left for a
+   person"): lines 26, 73, 76, 77, 82, 106, 132 and 148 name old modules, and the `frontend-deps` and `backend-deps`
+   jobs need `PYTHONPATH: src`.
+2. Build both Docker images once and run the volatility script once.
+3. Sign off on the replaced settings tests (step 9), or say what to restore.
+4. **Decide whether to retire `docs/architecture.md`**: its paths now point at `trader.engine`, but it overlaps
+   `system-architecture.md` and Part 1 describes archived code.
+5. Fix the other protected files: `.env.example`, `pyproject.toml` `testpaths`, `Makefile` `TEST_ENV` and
+   `PYTHONPATH`, `scripts/gates` `LEGACY`/`ROOTS` (when section H ends), and the `docs/repo-structure.md` status line
+   and implied-ask row.
+6. **Phase 2** (see "Not in phase 1"): integer-cents fees, explicit run contexts instead of `state.SETTINGS`, the client
+   returning core types, new ledger columns and `settlement_corrections`, runs config and the multi-run engine loop,
+   the positions-and-intents strategy contract, C7 type checks and admin commands.
+
 ## Not in phase 1
 
 - CI module paths (`.github/workflows/ci.yml` is protected): a person updates them after phase 1.
