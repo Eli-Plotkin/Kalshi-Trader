@@ -39,12 +39,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-import strategy_config
+from trader.discovery.settings import load_settings
 
 DEFAULT_DATASET = "kalshi_nba_research_dataset.csv"
 DEFAULT_OUT = "misprice_discovery/edge_validation.png"
-DEFAULT_LOW = strategy_config.PRICE_MIN     # from .env, like the other research scripts
-DEFAULT_HIGH = strategy_config.PRICE_MAX
 DEFAULT_SEARCH_LOWS = tuple(range(85, 96))   # candidate lower edges searched
 DEFAULT_MIN_TRAIN_TRADES = 15                # a band needs this many past trades to be eligible
 DEFAULT_MIN_TRAIN_MONTHS = 3
@@ -397,11 +395,12 @@ def plot_report(df, calib, wfs, low, high, out, curve=None):
 
 
 def _parse_args(argv=None):
+    settings = load_settings()      # the default band, from .env like the other research scripts
     p = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     p.add_argument("--dataset", default=DEFAULT_DATASET)
     p.add_argument("--out", default=DEFAULT_OUT)
-    p.add_argument("--low", type=int, default=DEFAULT_LOW)
-    p.add_argument("--high", type=int, default=DEFAULT_HIGH)
+    p.add_argument("--low", type=int, default=settings.PRICE_MIN)
+    p.add_argument("--high", type=int, default=settings.PRICE_MAX)
     p.add_argument("--n-sims", type=int, default=DEFAULT_SIMS)
     p.add_argument("--min-trades", type=int, default=DEFAULT_MIN_TRAIN_TRADES)
     p.add_argument("--min-train-months", type=int, default=DEFAULT_MIN_TRAIN_MONTHS)

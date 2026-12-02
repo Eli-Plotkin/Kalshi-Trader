@@ -13,7 +13,7 @@ The simulator sweeps a range of friction levels and reports the break-even
 point — the friction at which the edge dies.
 
 Strategy under test: walk-forward fixed-cap sizing on favorites in the
-configured price band. Defaults come from `strategy_config.py`.
+configured price band. Defaults come from the discovery settings.
 
 Run:
   python misprice_discovery/friction_simulator.py
@@ -35,13 +35,10 @@ from kelly_simulator import log_sharpe, max_drawdown_pct, pct_time_underwater
 
 DEFAULT_DATASET = "kalshi_multisport_research_dataset.csv"
 DEFAULT_OUT = "misprice_discovery/friction_simulator.png"
-import os
+from trader.discovery.settings import load_settings
 
-import strategy_config
-
-DEFAULT_SPORT = os.getenv("STRATEGY_SPORT", "NBA")
-DEFAULT_LOW = strategy_config.PRICE_MIN
-DEFAULT_HIGH = strategy_config.PRICE_MAX
+# Sport and band defaults come from the settings (STRATEGY_SPORT, STRATEGY_PRICE_MIN/MAX),
+# read when the command line is parsed.
 DEFAULT_START = 1_000.0
 DEFAULT_FRACTION = 0.05      # 5% cap — the walk-forward winner
 DEFAULT_WARMUP = 20
@@ -266,12 +263,13 @@ def plot_friction(points, equity_curves_by_friction, sport, low, high,
 
 
 def _parse_args(argv=None):
+    settings = load_settings()
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--dataset", default=DEFAULT_DATASET)
     parser.add_argument("--out", default=DEFAULT_OUT)
-    parser.add_argument("--sport", default=DEFAULT_SPORT)
-    parser.add_argument("--low", type=int, default=DEFAULT_LOW)
-    parser.add_argument("--high", type=int, default=DEFAULT_HIGH)
+    parser.add_argument("--sport", default=settings.SPORT)
+    parser.add_argument("--low", type=int, default=settings.PRICE_MIN)
+    parser.add_argument("--high", type=int, default=settings.PRICE_MAX)
     parser.add_argument("--start", type=float, default=DEFAULT_START)
     parser.add_argument("--fraction", type=float, default=DEFAULT_FRACTION,
                         help=f"Bet-size cap (default {DEFAULT_FRACTION}).")

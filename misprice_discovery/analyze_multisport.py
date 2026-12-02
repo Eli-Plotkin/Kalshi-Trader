@@ -7,7 +7,7 @@ Two charts in one figure:
 
 The strategy under test: enter every favorite priced in [LOW, HIGH] cents at
 the pre-game avg ask, hold to settlement, +(100-entry)¢ if won, -(entry)¢ if
-lost. LOW/HIGH come from `--low`/`--high` flags or `strategy_config.py`.
+lost. LOW/HIGH come from `--low`/`--high` flags or the STRATEGY_PRICE_MIN/MAX settings.
 
 Run:
     python misprice_discovery/analyze_multisport.py
@@ -25,13 +25,13 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-import strategy_config
+from trader.discovery.settings import load_settings
 
 DATASET = "kalshi_multisport_research_dataset.csv"
-OUT_PNG = f"misprice_discovery/analysis_{strategy_config.PRICE_MIN}_{strategy_config.PRICE_MAX}_favorites.png"
 
-PRICE_LOW = strategy_config.PRICE_MIN
-PRICE_HIGH = strategy_config.PRICE_MAX
+# The band shown in the chart titles; main() sets it before plotting.
+PRICE_LOW = None
+PRICE_HIGH = None
 N_BOOTSTRAP = 10_000
 N_MONTE_CARLO = 1_000
 ALPHA = 0.05  # 95% CIs
@@ -228,11 +228,12 @@ def plot_cumulative(ax, df, rng):
 
 
 def _parse_args(argv=None):
+    settings = load_settings()
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--low", type=int, default=PRICE_LOW,
-                        help=f"Lower price bound in cents (default {PRICE_LOW}).")
-    parser.add_argument("--high", type=int, default=PRICE_HIGH,
-                        help=f"Upper price bound in cents (default {PRICE_HIGH}).")
+    parser.add_argument("--low", type=int, default=settings.PRICE_MIN,
+                        help=f"Lower price bound in cents (default {settings.PRICE_MIN}).")
+    parser.add_argument("--high", type=int, default=settings.PRICE_MAX,
+                        help=f"Upper price bound in cents (default {settings.PRICE_MAX}).")
     parser.add_argument("--dataset", default=DATASET,
                         help=f"Path to research-dataset CSV (default {DATASET}).")
     parser.add_argument("--out", default=None,

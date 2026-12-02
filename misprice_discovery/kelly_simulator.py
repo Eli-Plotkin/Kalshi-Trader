@@ -4,7 +4,7 @@ For a chosen sport + price band, replays your actual historical PnL sequence
 through different bet-sizing rules. Answers: "if I'd bet X% of bankroll on
 every favorite in [LOW, HIGH]¢ since the dataset begins, how would I have done?"
 
-Sport and band default to `strategy_config.py` values (overridable via CLI).
+Sport and band default to the discovery settings (overridable via CLI).
 
 Six sizing strategies compared by default:
   Full Kelly      f = mean_PnL / max_profit (point estimate)
@@ -42,13 +42,10 @@ from analyze_multisport import (
 
 DEFAULT_DATASET = "kalshi_multisport_research_dataset.csv"
 DEFAULT_OUT = "misprice_discovery/kelly_bankroll_simulation.png"
-import os
+from trader.discovery.settings import load_settings
 
-import strategy_config
-
-DEFAULT_SPORT = os.getenv("STRATEGY_SPORT", "NBA")
-DEFAULT_LOW = strategy_config.PRICE_MIN
-DEFAULT_HIGH = strategy_config.PRICE_MAX
+# Sport and band defaults come from the settings (STRATEGY_SPORT, STRATEGY_PRICE_MIN/MAX),
+# read when the command line is parsed.
 DEFAULT_START = 1_000.0  # dollars
 
 # Plot palette.
@@ -270,13 +267,14 @@ def plot_simulation(results, kelly_info, starting_bankroll, sport, low, high, ou
 
 
 def _parse_args(argv=None):
+    settings = load_settings()
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--dataset", default=DEFAULT_DATASET)
     parser.add_argument("--out", default=DEFAULT_OUT)
-    parser.add_argument("--sport", default=DEFAULT_SPORT,
-                        help=f"Sport to simulate (default {DEFAULT_SPORT}).")
-    parser.add_argument("--low", type=int, default=DEFAULT_LOW)
-    parser.add_argument("--high", type=int, default=DEFAULT_HIGH)
+    parser.add_argument("--sport", default=settings.SPORT,
+                        help=f"Sport to simulate (default {settings.SPORT}).")
+    parser.add_argument("--low", type=int, default=settings.PRICE_MIN)
+    parser.add_argument("--high", type=int, default=settings.PRICE_MAX)
     parser.add_argument("--start", type=float, default=DEFAULT_START,
                         help=f"Starting bankroll in dollars (default {DEFAULT_START:.0f}).")
     return parser.parse_args(argv)

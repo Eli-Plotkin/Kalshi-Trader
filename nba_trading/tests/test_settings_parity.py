@@ -1,5 +1,5 @@
-"""The new settings loaders (trader.engine.settings, trader.dashboard.settings) give the same values as
-the old config modules.
+"""The new settings loaders (trader.engine.settings, trader.dashboard.settings, trader.discovery.settings)
+give the same values as the old config modules.
 
 Lives on the old side because only old code may import both. Goes away with the old config modules.
 """
@@ -46,3 +46,11 @@ def test_dashboard_loader_matches_what_the_dashboard_read_from_config():
     for name in ("LEDGER_FILE", "KILL_SWITCH_FILE", "MAX_DRAWDOWN_PCT", "MAX_EXPOSURE_PCT"):
         assert getattr(s, name) == getattr(config, name), name
         assert type(getattr(s, name)) is type(getattr(config, name)), name
+
+
+def test_discovery_loader_matches_what_the_research_scripts_read():
+    from trader.discovery.settings import load_settings as load_discovery_settings
+    s = load_discovery_settings(dict(os.environ))
+    assert (s.PRICE_MIN, s.PRICE_MAX) == (strategy_config.PRICE_MIN, strategy_config.PRICE_MAX)
+    assert type(s.PRICE_MIN) is int and type(s.PRICE_MAX) is int
+    assert s.SPORT == os.getenv("STRATEGY_SPORT", "NBA")

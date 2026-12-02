@@ -43,13 +43,10 @@ from kelly_simulator import (
 
 DEFAULT_DATASET = "kalshi_multisport_research_dataset.csv"
 DEFAULT_OUT = "misprice_discovery/walk_forward_validation.png"
-import os
+from trader.discovery.settings import load_settings
 
-import strategy_config
-
-DEFAULT_SPORT = os.getenv("STRATEGY_SPORT", "NBA")
-DEFAULT_LOW = strategy_config.PRICE_MIN
-DEFAULT_HIGH = strategy_config.PRICE_MAX
+# Sport and band defaults come from the settings (STRATEGY_SPORT, STRATEGY_PRICE_MIN/MAX),
+# read when the command line is parsed.
 DEFAULT_START = 1_000.0
 DEFAULT_WARMUP = 20
 N_BOOTSTRAP_WF = 1_000  # lower than 10k since we re-run it per bet
@@ -291,12 +288,13 @@ def simulate_fixed_fraction(entries, outcomes, fraction, starting_bankroll, warm
 
 
 def _parse_args(argv=None):
+    settings = load_settings()
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--dataset", default=DEFAULT_DATASET)
     parser.add_argument("--out", default=DEFAULT_OUT)
-    parser.add_argument("--sport", default=DEFAULT_SPORT)
-    parser.add_argument("--low", type=int, default=DEFAULT_LOW)
-    parser.add_argument("--high", type=int, default=DEFAULT_HIGH)
+    parser.add_argument("--sport", default=settings.SPORT)
+    parser.add_argument("--low", type=int, default=settings.PRICE_MIN)
+    parser.add_argument("--high", type=int, default=settings.PRICE_MAX)
     parser.add_argument("--start", type=float, default=DEFAULT_START)
     parser.add_argument("--warmup", type=int, default=DEFAULT_WARMUP,
                         help="Number of initial games used to build history "
