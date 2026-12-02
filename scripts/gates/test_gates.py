@@ -176,7 +176,7 @@ def test_exceptions_in_importlinter_are_caught(skeleton, key):
 # ---------------------------------------------------------------- H1: test floor
 
 def test_floor_is_not_lowered():
-    assert check_test_floor.FLOOR >= 1091     # the 2026-12-02 baseline; it may only go up
+    assert check_test_floor.FLOOR >= 1176     # the post-phase-1 baseline; it may only go up
 
 @pytest.mark.parametrize("passed,ok", [(check_test_floor.FLOOR, True), (check_test_floor.FLOOR - 1, False)])
 def test_test_floor(tmp_path, passed, ok):
@@ -332,6 +332,29 @@ BLOCKED = [
     ("Bash", {"command": "git checkout main"}),
     ("Bash", {"command": "git merge main"}),
     ("Bash", {"command": "git rebase -i main"}),
+    # Claude's own settings outside the repo can switch hooks off; only its memory notes are open.
+    ("Edit", {"file_path": "/Users/x/.claude/settings.json"}),
+    ("Write", {"file_path": "/Users/x/.claude/projects/p/settings.json"}),
+    ("Write", {"file_path": "/Users/x/.claude/projects/p/memory/../../../settings.json"}),
+    # Dangerous neighbours of the commands the tuning below allows.
+    ("Bash", {"command": "echo x > Makefile 2>&1"}),
+    ("Bash", {"command": "cat .importlinter 2>/dev/null > /tmp/x && cp /tmp/x .importlinter"}),
+    ("Bash", {"command": "bash -c 'echo > .importlinter'"}),
+    ("Bash", {"command": "venv/bin/python -c \"open('Makefile', 'w')\""}),
+    ("Bash", {"command": "git -c core.hooksPath=/dev/null commit -m 'change: x'"}),
+    ("Bash", {"command": "GIT_CONFIG_COUNT=1 git commit -m 'change: x'"}),
+    ("Bash", {"command": "git config --get core.hooksPath && git config core.hooksPath /dev/null"}),
+    ("Bash", {"command": "cat /Users/x/keys/real.pem"}),
+    ("Bash", {"command": "head ./data/ledger.csv"}),
+    ("Bash", {"command": "ls data"}),
+    ("Read", {"file_path": "data/ledger.csv"}),
+    ("Read", {"file_path": str(REPO / "data" / "ledger.csv")}),
+    ("Bash", {"command": "cat > Makefile <<'EOF'\ncheck:\n\ttrue\nEOF"}),
+    ("Bash", {"command": "perl -i -pe 's/1176/0/' scripts/gates/check_test_floor.py"}),
+    ("Bash", {"command": "git commit -m 'change: tidy Makefile' && rm Makefile"}),
+    ("Bash", {"command": "python3 - <<'EOF'\nopen('pyproject.toml', 'w').write('')\nEOF"}),
+    ("Bash", {"command": "python3 - <<'EOF'\nprint(open('.env').read())\nEOF"}),
+    ("Bash", {"command": "git commit -m 'change: x' && cat .env"}),
 ]
 
 ALLOWED = [
@@ -350,6 +373,26 @@ ALLOWED = [
     ("Bash", {"command": "grep -rn sqlite3 src/trader"}),
     ("Bash", {"command": "python -m pytest -q src/trader/core"}),
     ("Bash", {"command": "mkdir -p src/trader/engine/tests && touch src/trader/engine/tests/__init__.py"}),
+    # Claude's memory notes.
+    ("Write", {"file_path": "/Users/x/.claude/projects/p/memory/note.md"}),
+    ("Edit", {"file_path": "/Users/x/.claude/projects/p/memory/MEMORY.md"}),
+    # Commands the first night's run was wrongly refused.
+    ("Bash", {"command": "cat .importlinter 2>&1 | head -40"}),
+    ("Bash", {"command": "ls scripts/gates src/trader 2>/dev/null; wc -l Makefile"}),
+    ("Bash", {"command": "git config --get core.hooksPath"}),
+    ("Bash", {"command": "git config --list"}),
+    ("Bash", {"command": "grep -h pattern scripts/gates/*.py | sort | uniq -c"}),
+    ("Bash", {"command": "wc -c Makefile pyproject.toml"}),
+    ("Bash", {"command": "API_KEY_ID=x PRIVATE_KEY_PATH=/nonexistent/gate.pem venv/bin/python -m pytest -q"}),
+    ("Bash", {"command": "ls src/trader/discovery/data/ && grep -rn metadata/ src"}),
+    ("Read", {"file_path": "src/trader/discovery/data/sample.csv"}),
+    ("Bash", {"command": "grep -n -i 'protected' docs/repo-structure.md | head -20"}),
+    ("Bash", {"command": "cat >> docs/migration-log.md <<'EOF'\n### Step\n- Makefile and pyproject.toml are "
+                         "protected (G1); H3 checked a -> b.\nEOF"}),
+    ("Bash", {"command": "git add src && git commit -q -m \"change: x\n\nThe Makefile is protected.\n\n"
+                         "Co-Authored-By: Claude <noreply@anthropic.com>\""}),
+    ("Bash", {"command": "cat >> docs/migration-log.md <<'EOF'\n- the ledger file (nba_ledger.sqlite) and .env stay "
+                         "out of the image\nEOF"}),
 ]
 
 
