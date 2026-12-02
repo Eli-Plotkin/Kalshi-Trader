@@ -91,7 +91,7 @@ flowchart TB
     CONF["confirm_fill_job (tip+2min)"]
     HEALTH["health_job (every 30 min)"]
     SETT["settle_open_orders<br/>settle_paper_trades"]
-    STRAT["strategy.py (pure functions)<br/>band, sizing, limit price, exposure cap"]
+    STRAT["trader.strategies.favorite_band.strategy<br/>+ trader.engine.sizing (pure functions)<br/>band, sizing, limit price, exposure cap"]
     PORT["Portfolio + HighWaterMark<br/>(in-memory cache, write-through)"]
     LEDG["Ledger (one sqlite3 connection,<br/>RLock, WAL)"]
     ALERT["alerts.py<br/>daemon threads, 5s timeout"]
@@ -137,9 +137,9 @@ flowchart TB
 | Live gate | `main.py: _confirm_live`; `deploy/entrypoint-bot.sh` | `--live` requires typing `LIVE` or env `BOT_LIVE_CONFIRM=LIVE`; the entrypoint additionally requires `BOT_MODE=live`. Default is dry run. **[V/T] [D]** |
 | Schedule build | `main.py: setup_daily_schedule`; `nba_scheduler.py: get_schedule`, `games_from_kalshi_markets` | Derive games from open `KXNBAGAME` markets: tip-off = `expected_expiration_time` minus 3h (both team markets required, 24h look-ahead). Persist schedule, register one T-15 job per unfired game. A failed fetch (`None`) is never persisted as "no games"; retried every 10 min via the `schedule-retry` job. **[V/T]** |
 | Pre-game decision | `main.py: pre_game_job` -> `_pre_game_body` | Kill switch -> balance -> (live) reconcile against Kalshi positions -> equity + circuit breaker -> markets/orderbooks -> favorite -> band -> already-held -> limit price -> sizing + exposure cap -> decision row -> (live) order. Every exit path records a `decisions` row (buy or skip + reason). |
-| Strategy | `strategy.py` | Pure functions: `get_implied_ask` (100 - best NO bid), `identify_favorite` (higher implied ask; tie -> home), `should_buy` (inclusive band), `compute_shares_to_buy` (floor(equity x fraction / ask)), `compute_limit_price` (ask + buffer, capped at band max), `cap_shares` (cash cap and `MAX_EXPOSURE_PCT` of equity). |
+| Strategy | `src/trader/strategies/favorite_band/strategy.py`; `src/trader/engine/sizing.py` | Pure functions. Strategy: `get_implied_ask` (100 - best NO bid), `identify_favorite` (higher implied ask; tie -> home; `None` when neither book has an ask, which `_pre_game_body` logs), `should_buy` (inclusive band), `compute_limit_price` (ask + buffer, capped at band max). Sizing: `compute_shares_to_buy` (floor(equity x fraction / ask)), `cap_shares` (cash cap and `MAX_EXPOSURE_PCT` of equity). |
 | Circuit breaker / equity | `main.py: _pre_game_body`, `portfolio.py: HighWaterMark` | equity = Kalshi cash balance + locally tracked open cost. Peak persisted in `kv`. `drawdown >= MAX_DRAWDOWN_PCT` (default 25) -> skip with `circuit_breaker:<pct>` and a CRITICAL event. |
-| Exposure cap | `strategy.cap_shares` | Total open cost + new order <= `MAX_EXPOSURE_PCT` (default 30) of equity; also never more than cash. |
+| Exposure cap | `trader.engine.sizing.cap_shares` | Total open cost + new order <= `MAX_EXPOSURE_PCT` (default 30) of equity; also never more than cash. |
 | Kill switch (read side) | `_pre_game_body` (`os.path.exists(config.KILL_SWITCH_FILE)`) | First check of every evaluation; records `skip kill_switch`. |
 | Reconcile | `Portfolio.reconcile`, `main._kalshi_holdings` | Live only, inside `pre_game_job`: drop local tickers Kalshi no longer holds (unless newest lot < 30 min old), overwrite last-lot qty if Kalshi's count differs. A failed positions fetch -> skip `reconcile_failed` (fail closed). |
 | Order handling | `_pre_game_body`, `_reconcile_ambiguous_order`, `_client_order_id` | Deterministic `client_order_id = nba-<game_id>-<ticker>`; GTC limit order with `expiration_time` = tip-off. Outcomes: `placed`, `insufficient_funds`, `blocked_location`, `duplicate`, `failed`. No automatic retry of any failed placement. |
