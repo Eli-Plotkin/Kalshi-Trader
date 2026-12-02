@@ -407,12 +407,14 @@ def test_unreadable_pause_state_degrades_to_unknown(env):
 # ---------------------------------------------------------------- credential isolation
 
 
-# The bot: every engine module that schedules, decides, orders or settles (the dashboard may use only
-# trader.engine.replicate, which builds stores from the environment).
+# The bot: every engine module that schedules, decides, orders or settles.
 BOT_MODULES = tuple(f"trader.engine.{m}" for m in (
     "__main__", "runner", "cycle", "orders", "settlement", "health", "planner", "killswitch", "records",
     "state", "admin", "publish", "restore", "preflight"))
-FORBIDDEN_PREFIXES = ("kalshi", "trader.kalshi", "agent_trader", "apscheduler") + BOT_MODULES
+# The dashboard imports no engine module at all (rule A1), not even the bot's settings or store glue.
+ENGINE_MODULES = ("trader.engine",) + BOT_MODULES + tuple(f"trader.engine.{m}" for m in (
+    "alerts", "liveness", "nba_scheduler", "portfolio", "replicate", "settings", "sizing"))
+FORBIDDEN_PREFIXES = ("kalshi", "trader.kalshi", "trader.engine", "agent_trader", "apscheduler") + BOT_MODULES
 
 
 def _imports_of(path):
@@ -448,7 +450,7 @@ at = AppTest.from_file(sys.argv[1], default_timeout=60).run()
 assert not at.exception, at.exception
 BOT = set(sys.argv[2].split(","))
 bad = sorted(m for m in sys.modules if m.split(".")[0] in ("kalshi", "agent_trader", "apscheduler")
-             or m.split(".")[:2] == ["trader", "kalshi"] or m in BOT)
+             or m.split(".")[:2] in (["trader", "kalshi"], ["trader", "engine"]) or m in BOT)
 assert not bad, bad
 print("ISOLATION_OK", len(at.tabs))
 """
@@ -887,7 +889,7 @@ def test_remote_app_touches_no_trading_module_even_after_login_and_pause(env, mo
     pause. If anything in the dashboard path imported or called into them, the run would raise ImportError."""
     for name in ("kalshi", "trader.kalshi", "trader.kalshi.session", "trader.kalshi.convert",
                  "trader.kalshi.read", "trader.kalshi.trade", "trader.engine.preflight", "agent_trader", "apscheduler",
-                 "apscheduler.schedulers.background", "nba_trading.executor") + BOT_MODULES:
+                 "apscheduler.schedulers.background", "nba_trading.executor") + ENGINE_MODULES:
         monkeypatch.setitem(sys.modules, name, None)               # None => `import name` raises ImportError
     _sync(env)
     at = _login(_run())
