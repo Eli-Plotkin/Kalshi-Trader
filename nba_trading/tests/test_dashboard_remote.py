@@ -411,7 +411,7 @@ def test_unreadable_pause_state_degrades_to_unknown(env):
 # ---------------------------------------------------------------- credential isolation
 
 
-FORBIDDEN_PREFIXES = ("kalshi", "agent_trader", "apscheduler", "nba_trading.main")
+FORBIDDEN_PREFIXES = ("kalshi", "trader.kalshi", "agent_trader", "apscheduler", "nba_trading.main")
 
 
 def _imports_of(path):
@@ -446,7 +446,7 @@ from streamlit.testing.v1 import AppTest
 at = AppTest.from_file(sys.argv[1], default_timeout=60).run()
 assert not at.exception, at.exception
 bad = sorted(m for m in sys.modules if m.split(".")[0] in ("kalshi", "agent_trader", "apscheduler")
-             or m == "nba_trading.main")
+             or m.split(".")[:2] == ["trader", "kalshi"] or m == "nba_trading.main")
 assert not bad, bad
 print("ISOLATION_OK", len(at.tabs))
 """
@@ -474,7 +474,7 @@ def test_real_replication_and_control_modules_import_without_trading_dependencie
     script = ("import sys\n"
               "import nba_trading.replication.subscriber, nba_trading.replication.store, nba_trading.control\n"
               "bad = sorted(m for m in sys.modules if m.split('.')[0] in ('kalshi','agent_trader','apscheduler')"
-              " or m == 'nba_trading.main')\n"
+              " or m.split('.')[:2] == ['trader','kalshi'] or m == 'nba_trading.main')\n"
               "assert not bad, bad\nprint('OK')\n")
     env = {k: v for k, v in os.environ.items() if k not in ("API_KEY_ID", "PRIVATE_KEY_PATH")}
     env["PYTHONPATH"] = str(ROOT)
@@ -879,7 +879,8 @@ def test_a_synced_ledger_with_a_missing_table_shows_the_retry_message(env):
 def test_remote_app_touches_no_trading_module_even_after_login_and_pause(env, monkeypatch):
     """Block every trading module at import time, then use the whole remote app: log in, render, request a
     pause. If anything in the dashboard path imported or called into them, the run would raise ImportError."""
-    for name in ("kalshi", "trader.kalshi", "kalshi.preflight", "agent_trader", "apscheduler",
+    for name in ("kalshi", "trader.kalshi", "trader.kalshi.session", "trader.kalshi.convert",
+                 "trader.kalshi.read", "trader.kalshi.trade", "kalshi.preflight", "agent_trader", "apscheduler",
                  "apscheduler.schedulers.background", "nba_trading.main", "nba_trading.executor"):
         monkeypatch.setitem(sys.modules, name, None)               # None => `import name` raises ImportError
     _sync(env)
