@@ -1,7 +1,7 @@
 """Strategy primitives for the NBA price-segment bot.
 
 Pure functions only — no IO, no state. Trading decisions live here; the
-plumbing that calls them lives in main.py.
+plumbing that calls them lives in trader.engine.cycle.
 """
 
 

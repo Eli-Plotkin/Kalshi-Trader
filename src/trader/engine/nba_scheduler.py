@@ -23,7 +23,7 @@ def games_from_kalshi_markets(markets, now=None, window_hours=SCHEDULE_WINDOW_HO
     event part are AWAY then HOME tricodes. A game needs BOTH team markets open and a
     usable expected_expiration_time; anything else is skipped, never guessed. Only games
     tipping off within the next `window_hours` are returned, in the scoreboard shape
-    main.py consumes.
+    the planner consumes.
     """
     now = now or datetime.now(timezone.utc)
     horizon = now + timedelta(hours=window_hours)

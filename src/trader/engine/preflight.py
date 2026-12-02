@@ -66,7 +66,7 @@ def check_positions(client):
     except Exception as e:
         return _bad("positions", f"fetch failed: {e}")
     if positions and "position_fp" not in positions[0]:
-        return _bad("positions", f"no position_fp in {sorted(positions[0])}; main._kalshi_holdings would see nothing")
+        return _bad("positions", f"no position_fp in {sorted(positions[0])}; orders._kalshi_positions would see nothing")
     return _ok("positions", f"{len(positions)} entries")
 
 

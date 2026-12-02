@@ -1,20 +1,20 @@
 """Push alerts + dead-man's-switch pings for the NBA bot.
 
-HOW IT IS USED (nba_trading/main.py)
+HOW IT IS USED (trader.engine.records and trader.engine.health)
 ------------------------------------
-``main._event(level, kind, message)`` calls ``alerts.notify(level, kind, message)`` for every
+``records.event(level, kind, message)`` calls ``alerts.notify(level, kind, message)`` for every
 event after the ledger write (heartbeats excepted), and ``health_job`` calls
 ``alerts.ping_healthcheck("ok")`` when the balance fetch worked and ``("fail")`` when it did not or
 the job raised. ``notify`` filters by ``ALERT_MIN_LEVEL`` (default ERROR, set in
-``nba_trading/config.py``), de-duplicates per ``kind`` and never raises or blocks. If the process
+``trader.engine.settings``), de-duplicates per ``kind`` and never raises or blocks. If the process
 dies or hangs the pings stop and Healthchecks.io alerts you (dead-man's switch).
 ``alerts.flush()`` is called on shutdown so a last alert is not lost.
 
 Configuration: the caller passes its settings to ``alerts.configure(settings)`` once; this module
 never reads the environment or a config module itself. ``settings`` is any object with the
 attributes ALERT_NTFY_URL, ALERT_WEBHOOK_URL, ALERT_MIN_LEVEL, ALERT_COOLDOWN_MINUTES and
-HEALTHCHECK_URL (empty = disabled), read at each call. The bot and the replicator pass
-``nba_trading.config``. Until configured, or with nothing set, every function is a silent no-op.
+HEALTHCHECK_URL (empty = disabled), read at each call. The bot (at startup) and the replicator pass
+their ``trader.engine.settings.Settings``. Until configured, or with nothing set, every function is a silent no-op.
 
 Safety: network I/O happens on daemon threads with a short timeout, all
 exceptions are swallowed and logged, and URLs (which may embed secret topics or

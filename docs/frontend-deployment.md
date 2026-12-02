@@ -17,7 +17,7 @@ side (bot, replicator, bucket) is in [deployment.md](deployment.md).
 
 | File | Purpose |
 |---|---|
-| `Dockerfile.frontend` | python:3.13-slim, non-root (uid 10001), installs **only** `requirements-frontend.txt`, copies only `nba_trading/`, `strategy_config.py`, `.streamlit/`. `DASHBOARD_MODE=remote` by default. HEALTHCHECK on `/_stcore/health`. |
+| `Dockerfile.frontend` | python:3.13-slim, non-root (uid 10001), installs **only** `requirements-frontend.txt`, copies only `nba_trading/`, `strategy_config.py`, `src/` (without tests), `.streamlit/`. `DASHBOARD_MODE=remote` by default. HEALTHCHECK on `/_stcore/health`. |
 | `requirements-frontend.txt` | streamlit, pandas, boto3, python-dotenv. Nothing that can trade. |
 | `.streamlit/config.toml` | headless, no usage stats, XSRF protection on, minimal toolbar (no Deploy button), no stack traces in the UI. It does not set the bind address, so a local `streamlit run` stays on localhost. |
 
@@ -85,7 +85,7 @@ Notes:
   statement; it does not apply to the existence check of a plain `GetObject`.
 - Treat both buckets as private: the data bucket holds your full trade history.
 - Resume is deliberately **not** possible from the frontend. Even with the frontend's keys, nothing in the
-  UI can clear the pause; that needs `python -m nba_trading.control resume` on the backend server. The bot
+  UI can clear the pause; that needs `python -m trader.engine.admin resume` on the backend server. The bot
   also latches a pause locally once it has seen it, so deleting or overwriting `pause.json` does not resume trading.
 
 ### What a leaked frontend key or password can do
@@ -217,7 +217,7 @@ The main panels and the banner both refresh every 10 s, so the tables can trail 
   If a pause has been requested for more than 60 s (2 poll intervals) with no acknowledgement you get a warning: the bot
   may be down or unable to read the control bucket, so do not assume it has stopped trading. If the bucket cannot be read the
   state is shown as "unknown".
-- There is **no resume button**. To resume, on the backend server run `python -m nba_trading.control resume` (clears the
+- There is **no resume button**. To resume, on the backend server run `python -m trader.engine.admin resume` (clears the
   remote flag, the acknowledgement and the local `STOP_TRADING` file). The page says so next to the button.
 - Local mode (default) is unchanged: the toggle creates/removes the `STOP_TRADING` file.
 

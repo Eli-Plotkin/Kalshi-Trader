@@ -118,7 +118,7 @@ record_settlement_from_fills(order_pk, result) -> int | None
 `unsettled_orders()` must now include `adopted` rows. Nothing else about existing methods changes;
 all existing ledger tests must keep passing.
 
-## 6. Integrator behaviour (`nba_trading/main.py`, `portfolio.py`) - implemented in phase 2
+## 6. Integrator behaviour (`trader.engine`: `cycle`, `orders`, `settlement`, `health`; `portfolio.py`) - implemented in phase 2
 
 - Order path: `begin_order` -> POST -> `mark_placed` / `set_order_outcome`. Timeout, connection error,
   `None`, or `DUPLICATE_ORDER` => outcome `unconfirmed` then `_resolve_order(order_pk)` which calls

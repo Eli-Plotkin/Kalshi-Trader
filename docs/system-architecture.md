@@ -1,7 +1,7 @@
 # System architecture: Kalshi NBA favorite bot
 
 Audience: an engineer joining the project. Scope: the deployed trading system
-(`nba_trading/`, `kalshi/`, `strategy_config.py`, Docker/Litestream/CI tooling).
+(`src/trader/`, the dashboard in `nba_trading/`, Docker/Litestream/CI tooling).
 Companion docs: [`deployment.md`](deployment.md) (operator runbook), [`architecture.md`](architecture.md)
 (older, package-by-package; its `nba_trading` section is stale, see section 8.3).
 
@@ -30,7 +30,7 @@ flowchart LR
   end
 
   subgraph VPS["Boundary 2: VPS (single host, docker compose project kalshi)"]
-    BOT["bot container<br/>python -m nba_trading.main"]
+    BOT["bot container<br/>python -m trader.engine"]
     DASH["dashboard container<br/>Streamlit :8501 (published 127.0.0.1 only)"]
     LS["litestream container"]
     VOL[("named volume kalshi_data<br/>/app/data: nba_ledger.sqlite(+wal/shm/.lock)<br/>STOP_TRADING, trade_bot.log")]
@@ -83,7 +83,7 @@ the two disagree about balance, positions or results, Kalshi wins (see `Portfoli
 
 ```mermaid
 flowchart TB
-  subgraph BOTP["bot process (nba_trading.main.run_bot)  [one per ledger file]"]
+  subgraph BOTP["bot process (trader.engine.runner.run_bot)  [one per ledger file]"]
     LOCK["InstanceLock<br/>flock on nba_ledger.sqlite.lock"]
     MAIN["main thread:<br/>startup, setup_daily_schedule,<br/>sleep to 00:05 UTC rollover"]
     SCHED["APScheduler BackgroundScheduler (UTC)<br/>in-memory job store, thread pool"]
@@ -98,7 +98,7 @@ flowchart TB
     NBS["trader.engine.nba_scheduler<br/>games_from_kalshi_markets"]
   end
   KC["trader.kalshi KalshiClient<br/>signing, retries on GET, error mapping"]
-  CFG["strategy_config.py + nba_trading/config.py<br/>(env-driven)"]
+  CFG["trader.engine.settings<br/>(env, read once at startup)"]
   DASHP["dashboard/app.py (Streamlit)<br/>dashboard/data.py (pure pandas)<br/>trader.ledger.read (SQL)"]
   PF["trader.engine.preflight<br/>(manual, read-only checks)"]
   LSP["Litestream"]
@@ -129,26 +129,26 @@ flowchart TB
   PF --> KC
 ```
 
-### 2.1 Backend trader (`nba_trading/`)
+### 2.1 Backend trader (`src/trader/engine/`)
 
 | Component | File / function | Responsibility |
 |---|---|---|
-| Entry + supervision | `main.py: run_bot`, `_run_locked`, `_run_loop` | Acquire instance lock, build client + ledger, clock-skew check, legacy import, health job, schedule build, then sleep-loop to daily rollover. Unhandled exception in the loop -> `bot_crash` CRITICAL event, alert flush, `sys.exit(1)` (container restarts). |
-| Live gate | `main.py: _confirm_live`; `deploy/entrypoint-bot.sh` | `--live` requires typing `LIVE` or env `BOT_LIVE_CONFIRM=LIVE`; the entrypoint additionally requires `BOT_MODE=live`. Default is dry run. **[V/T] [D]** |
-| Schedule build | `main.py: setup_daily_schedule`; `nba_scheduler.py: get_schedule`, `games_from_kalshi_markets` | Derive games from open `KXNBAGAME` markets: tip-off = `expected_expiration_time` minus 3h (both team markets required, 24h look-ahead). Persist schedule, register one T-15 job per unfired game. A failed fetch (`None`) is never persisted as "no games"; retried every 10 min via the `schedule-retry` job. **[V/T]** |
-| Pre-game decision | `main.py: pre_game_job` -> `_pre_game_body` | Kill switch -> balance -> (live) reconcile against Kalshi positions -> equity + circuit breaker -> markets/orderbooks -> favorite -> band -> already-held -> limit price -> sizing + exposure cap -> decision row -> (live) order. Every exit path records a `decisions` row (buy or skip + reason). |
+| Entry + supervision | `runner.py: run_bot`, `_run_locked`, `_run_loop` | Acquire instance lock, build client + ledger, clock-skew check, legacy import, health job, schedule build, then sleep-loop to daily rollover. Unhandled exception in the loop -> `bot_crash` CRITICAL event, alert flush, `sys.exit(1)` (container restarts). |
+| Live gate | `runner.py: _confirm_live`; `deploy/entrypoint-bot.sh` | `--live` requires typing `LIVE` or env `BOT_LIVE_CONFIRM=LIVE`; the entrypoint additionally requires `BOT_MODE=live`. Default is dry run. **[V/T] [D]** |
+| Schedule build | `planner.py: setup_daily_schedule`; `nba_scheduler.py: get_schedule`, `games_from_kalshi_markets` | Derive games from open `KXNBAGAME` markets: tip-off = `expected_expiration_time` minus 3h (both team markets required, 24h look-ahead). Persist schedule, register one T-15 job per unfired game. A failed fetch (`None`) is never persisted as "no games"; retried every 10 min via the `schedule-retry` job. **[V/T]** |
+| Pre-game decision | `cycle.py: pre_game_job` -> `_pre_game_body` | Kill switch -> balance -> (live) reconcile against Kalshi positions -> equity + circuit breaker -> markets/orderbooks -> favorite -> band -> already-held -> limit price -> sizing + exposure cap -> decision row -> (live) order. Every exit path records a `decisions` row (buy or skip + reason). |
 | Strategy | `src/trader/strategies/favorite_band/strategy.py`; `src/trader/engine/sizing.py` | Pure functions. Strategy: `get_implied_ask` (100 - best NO bid), `identify_favorite` (higher implied ask; tie -> home; `None` when neither book has an ask, which `_pre_game_body` logs), `should_buy` (inclusive band), `compute_limit_price` (ask + buffer, capped at band max). Sizing: `compute_shares_to_buy` (floor(equity x fraction / ask)), `cap_shares` (cash cap and `MAX_EXPOSURE_PCT` of equity). |
-| Circuit breaker / equity | `main.py: _pre_game_body`, `portfolio.py: HighWaterMark` | equity = Kalshi cash balance + locally tracked open cost. Peak persisted in `kv`. `drawdown >= MAX_DRAWDOWN_PCT` (default 25) -> skip with `circuit_breaker:<pct>` and a CRITICAL event. |
+| Circuit breaker / equity | `cycle.py: _pre_game_body`, `portfolio.py: HighWaterMark` | equity = Kalshi cash balance + locally tracked open cost. Peak persisted in `kv`. `drawdown >= MAX_DRAWDOWN_PCT` (default 25) -> skip with `circuit_breaker:<pct>` and a CRITICAL event. |
 | Exposure cap | `trader.engine.sizing.cap_shares` | Total open cost + new order <= `MAX_EXPOSURE_PCT` (default 30) of equity; also never more than cash. |
-| Kill switch (read side) | `_pre_game_body` (`os.path.exists(config.KILL_SWITCH_FILE)`) | First check of every evaluation; records `skip kill_switch`. |
-| Reconcile | `Portfolio.reconcile`, `main._kalshi_holdings` | Live only, inside `pre_game_job`: drop local tickers Kalshi no longer holds (unless newest lot < 30 min old), overwrite last-lot qty if Kalshi's count differs. A failed positions fetch -> skip `reconcile_failed` (fail closed). |
-| Order handling | `_pre_game_body`, `_reconcile_ambiguous_order`, `_client_order_id` | Deterministic `client_order_id = nba-<game_id>-<ticker>`; GTC limit order with `expiration_time` = tip-off. Outcomes: `placed`, `insufficient_funds`, `blocked_location`, `duplicate`, `failed`. No automatic retry of any failed placement. |
-| Fill check | `confirm_fill_job` | Tip-off + 2 min: read order, store `orders.filled`; 0 fills -> remove lot; partial -> shrink lot; unreadable count -> leave as is, CRITICAL log. |
-| Health + settlement | `health_job`, `settle_open_orders`, `settle_paper_trades` | Every 30 min (and once synchronously at startup): balance, snapshot, settle finished games, write `heartbeat` event, ping Healthchecks (`/fail` if balance unreadable or on exception). |
+| Kill switch (read side) | `killswitch.py: kill_switch_source`, called first by `_pre_game_body` (`os.path.exists(KILL_SWITCH_FILE)`) | First check of every evaluation; records `skip kill_switch`. |
+| Reconcile | `Portfolio.reconcile`, `orders.sync_positions` | Live only, inside `pre_game_job`: drop local tickers Kalshi no longer holds (unless newest lot < 30 min old), overwrite last-lot qty if Kalshi's count differs. A failed positions fetch -> skip `reconcile_failed` (fail closed). |
+| Order handling | `cycle.py: _pre_game_body`, `_client_order_id`; `orders.py: reconcile_ambiguous_order`, `resolve_order` | Deterministic `client_order_id = nba-<game_id>-<ticker>`; GTC limit order with `expiration_time` = tip-off. Outcomes: `placed`, `insufficient_funds`, `blocked_location`, `duplicate`, `failed`. No automatic retry of any failed placement. |
+| Fill check | `orders.py: confirm_fill_job` | Tip-off + 2 min: read order, store `orders.filled`; 0 fills -> remove lot; partial -> shrink lot; unreadable count -> leave as is, CRITICAL log. |
+| Health + settlement | `health.py: health_job`; `settlement.py: settle_open_orders`, `settle_paper_trades` | Every 30 min (and once synchronously at startup): balance, snapshot, settle finished games, write `heartbeat` event, ping Healthchecks (`/fail` if balance unreadable or on exception). |
 | Paper trades | `Ledger.unsettled_paper_candidates`, `record_paper_trade`, `settle_paper_trades` | In-band **dry-run** decisions (`action='buy'` or reason `in_band_unfunded` / `in_band_capped_to_zero`) become one-contract hypothetical trades at `limit_price` (fallback `ask_cents`), settled from the market `result`. First eligible decision per `game_id` only. |
 | Alerts | `alerts.py: notify`, `ping_healthcheck`, `flush` | Push to ntfy and/or webhook at `>= ALERT_MIN_LEVEL` (effective default **ERROR**), per-`kind` 15-min dedupe held in memory, daemon threads, 5 s timeout, all exceptions swallowed, URLs redacted. |
 | Ledger layer | `trader.ledger`: `schema` (schema, migrations), `write.Ledger`, `lock.InstanceLock`, `read` (dashboard queries); fee/PnL math in `trader.core.fees` | Schema, all SQL, transactions, legacy JSON import, single-instance flock. |
-| Config | `strategy_config.py`, `nba_trading/config.py`, `kalshi/config.py` | Env-driven: price band, bankroll fraction, limit buffer, drawdown and exposure limits (neutral placeholder defaults); paths; alert URLs; misfire graces; clock-skew thresholds (warn 2s, refuse live 30s). `kalshi/config.py` raises at import if `API_KEY_ID`/`PRIVATE_KEY_PATH` are missing. |
+| Config | `trader.engine.settings` (`load_settings()`, once at startup, kept in `state.SETTINGS`) | Env-driven: price band, bankroll fraction, limit buffer, drawdown and exposure limits (neutral placeholder defaults); paths; alert URLs; misfire graces; clock-skew thresholds (warn 2s, refuse live 30s). `load_settings()` raises at startup if `API_KEY_ID`/`PRIVATE_KEY_PATH` are missing (the publisher and the admin command line load without them). The dashboard still reads `nba_trading/config.py` and `strategy_config.py`. |
 
 Scheduler jobs (all APScheduler 3.11.2, UTC, default in-memory store and thread pool, `coalesce=True`):
 
@@ -391,7 +391,7 @@ sequenceDiagram
   participant K as KalshiClient
   participant DB as Ledger (SQLite)
   participant A as alerts
-  OS->>M: python -m nba_trading.main [--live] (entrypoint checks BOT_MODE / BOT_LIVE_CONFIRM)
+  OS->>M: python -m trader.engine [--live] (entrypoint checks BOT_MODE / BOT_LIVE_CONFIRM)
   M->>L: acquire flock on nba_ledger.sqlite.lock
   alt lock held by another process
     L-->>M: InstanceLockError

@@ -162,7 +162,7 @@ Then verify, in this order:
 3. **Frontend sees it**: deploy the frontend ([frontend-deployment.md](frontend-deployment.md)); within about
    10-15 s the banner turns green with "Data as of ... UTC".
 4. **A pause round trip**: press *Request pause* on the frontend; within about 30 s the dashboard shows the bot's
-   acknowledgement and `docker compose exec bot python -m nba_trading.control status` shows the latch; then resume it on the
+   acknowledgement and `docker compose exec bot python -m trader.engine.admin status` shows the latch; then resume it on the
    server (section 10). If no acknowledgement appears after a minute, the pause is NOT being delivered: check the control
    bucket settings.
 5. **A restore drill** (section 9) onto a scratch path, before you rely on backups.
@@ -221,7 +221,7 @@ outcome the restored ledger does not know, using the fixed client order id, and 
 
    ```bash
    docker compose run --rm --no-deps --entrypoint python bot \
-     -m nba_trading.replication.restore --to /app/data/nba_ledger.sqlite
+     -m trader.engine.restore --to /app/data/nba_ledger.sqlite
    ```
 
    It verifies the snapshot (size, sha256, integrity, schema version) before installing it, refuses to overwrite an
@@ -243,9 +243,9 @@ needed to meet the ~5 s figure above.
 | Action | How | Takes effect |
 |---|---|---|
 | Pause from the dashboard | *Request pause* (writes `control/pause.json` in the control bucket) | the bot polls it every 30 s and **latches** it; applies to every game **not yet evaluated** (and is re-checked right before an order is sent) |
-| Pause on the server | `docker compose exec bot python -m nba_trading.control pause --reason "..."` or `touch` the file `STOP_TRADING` on the data volume | the next game evaluation |
-| Check state | `docker compose exec bot python -m nba_trading.control status` (local latch, remote key, acknowledgement) | |
-| **Resume** | **only on the server:** `docker compose exec bot python -m nba_trading.control resume` (clears the remote key first, and only if that worked removes the local latch file) | the next game evaluation |
+| Pause on the server | `docker compose exec bot python -m trader.engine.admin pause --reason "..."` or `touch` the file `STOP_TRADING` on the data volume | the next game evaluation |
+| Check state | `docker compose exec bot python -m trader.engine.admin status` (local latch, remote key, acknowledgement) | |
+| **Resume** | **only on the server:** `docker compose exec bot python -m trader.engine.admin resume` (clears the remote key first, and only if that worked removes the local latch file) | the next game evaluation |
 
 How the latch protects you: when the bot first reads a pause it writes the local `STOP_TRADING` file and an
 acknowledgement. From then on nothing remote can clear it: a later `{"paused": false}`, a deleted key, a corrupt or
