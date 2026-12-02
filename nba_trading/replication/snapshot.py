@@ -313,12 +313,15 @@ class DbInfo(NamedTuple):
 @functools.lru_cache(maxsize=1)
 def expected_schema():
     """``({table: frozenset(columns)}, {index: table})`` of the CURRENT ledger schema, derived from a
-    fresh in-memory ``Ledger`` so it can never drift from ledger.py. A snapshot written by an older
+    fresh in-memory database built exactly as a new ``Ledger`` builds it (``SCHEMA``, then every
+    migration step), so it can never drift from the ledger's schema. A snapshot written by an older
     schema may contain a subset of these tables/indexes/columns, never anything else."""
-    from nba_trading.ledger import Ledger
-    ledger = Ledger(":memory:")
+    from nba_trading.ledger import MIGRATIONS, SCHEMA
+    conn = sqlite3.connect(":memory:")
     try:
-        conn = ledger.conn
+        conn.executescript(SCHEMA)
+        for _version, step in MIGRATIONS:            # a fresh database runs every step, as Ledger does
+            step(conn)
         tables, indexes = {}, {}
         for typ, name, tbl in conn.execute("SELECT type, name, tbl_name FROM sqlite_master").fetchall():
             if name.startswith("sqlite_"):
@@ -330,7 +333,7 @@ def expected_schema():
                 indexes[name] = tbl
         return tables, indexes
     finally:
-        ledger.close()
+        conn.close()
 
 
 def check_schema(conn):
