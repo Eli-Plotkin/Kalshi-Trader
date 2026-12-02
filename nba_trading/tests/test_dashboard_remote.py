@@ -61,7 +61,6 @@ def env(monkeypatch, tmp_path):
     auth._recent_failures.clear()
 
     fk = Fakes()
-    import nba_trading
     import trader.ledger
 
     store_mod = types.ModuleType("nba_trading.replication.store")
@@ -75,10 +74,6 @@ def env(monkeypatch, tmp_path):
         p = Path(dest) / "sync_state.json"
         return json.loads(p.read_text()) if p.exists() else None
     sub.read_state = read_state
-
-    pkg = types.ModuleType("nba_trading.replication")
-    pkg.__path__ = []
-    pkg.store, pkg.subscriber = store_mod, sub
 
     control = types.ModuleType("trader.ledger.control")
 
@@ -102,10 +97,10 @@ def env(monkeypatch, tmp_path):
     control.request_pause, control.read_pause, control.read_ack = request_pause, read_pause, read_ack
     control.clear_pause = lambda store: fk.cleared.append(store)
 
-    for name, mod in (("nba_trading.replication", pkg), ("nba_trading.replication.store", store_mod),
+    # A module registered under its full name is what `from a.b.c import x` finds; no parent needed.
+    for name, mod in (("nba_trading.replication.store", store_mod),
                       ("trader.ledger.replication.subscriber", sub), ("trader.ledger.control", control)):
         monkeypatch.setitem(sys.modules, name, mod)
-    monkeypatch.setattr(nba_trading, "replication", pkg, raising=False)
     monkeypatch.setattr(trader.ledger, "control", control, raising=False)
     remote._store.clear()
     remote._control_store.clear()
