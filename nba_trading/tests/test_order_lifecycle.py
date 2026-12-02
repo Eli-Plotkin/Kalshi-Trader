@@ -6,7 +6,8 @@ import threading
 
 import pytest
 
-from nba_trading.ledger import Ledger, kalshi_fee_cents, settlement_pnl_cents
+from nba_trading.ledger import Ledger
+from trader.core.fees import kalshi_fee_cents, settlement_pnl_cents
 
 
 @pytest.fixture()

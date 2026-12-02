@@ -5,7 +5,8 @@ from __future__ import annotations
 import pytest
 
 from nba_trading import main
-from nba_trading.ledger import Ledger, kalshi_fee_cents, settlement_pnl_cents
+from nba_trading.ledger import Ledger
+from trader.core.fees import kalshi_fee_cents, settlement_pnl_cents
 from nba_trading.tests.test_main import FakeClient, _run, env  # noqa: F401  (fixtures)
 
 
@@ -19,19 +20,6 @@ def ledger(tmp_path, monkeypatch):
 
 def _rows(led, table):
     return [dict(r) for r in led.conn.execute(f"SELECT * FROM {table}")]
-
-
-def test_fee_matches_kalshi_formula_and_rounds_up():
-    assert kalshi_fee_cents(100, 50) == 175           # 0.07*100*.25 = $1.75
-    assert kalshi_fee_cents(1, 93) == 1               # 0.0046 -> ceil 1c
-    assert kalshi_fee_cents(0, 93) == 0
-
-
-def test_settlement_pnl_win_and_loss():
-    pnl, fee = settlement_pnl_cents(10, 93, yes_won=True)
-    assert fee == kalshi_fee_cents(10, 93) and pnl == 10 * 7 - fee
-    pnl, fee = settlement_pnl_cents(10, 93, yes_won=False)
-    assert pnl == -930 - fee
 
 
 def test_unsettled_orders_excludes_settled_and_rejected(ledger):
