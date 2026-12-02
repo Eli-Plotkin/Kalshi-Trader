@@ -238,7 +238,7 @@ immediately for a game whose T-15 passed while tip-off has not.
 python -m nba_trading.main           # dry run (default): real data, no orders
 python -m nba_trading.main --live    # places real orders (asks you to type LIVE)
 streamlit run nba_trading/dashboard/app.py   # read-only dashboard + kill-switch toggle
-python -m kalshi.preflight           # read-only checks of the Kalshi endpoints the bot uses
+python -m trader.engine.preflight    # read-only checks of the Kalshi endpoints the bot uses
 ```
 
 A dry run places no order and holds no position, but it is **not stateless**: it writes

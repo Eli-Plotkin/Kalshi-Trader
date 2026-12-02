@@ -156,7 +156,7 @@ docker compose logs -f bot replicator
 Then verify, in this order:
 
 1. **Kalshi reads** (read-only, places nothing):
-   `docker compose run --rm --no-deps --entrypoint python bot -m kalshi.preflight`
+   `docker compose run --rm --no-deps --entrypoint python bot -m trader.engine.preflight`
 2. **Replicator is publishing**: `docker compose logs replicator` shows successful publishes, and the bucket
    contains `latest.json` and `snapshots/`. `docker compose ps` shows the replicator healthy.
 3. **Frontend sees it**: deploy the frontend ([frontend-deployment.md](frontend-deployment.md)); within about
@@ -175,7 +175,7 @@ Only proceed when **all** of these are true:
       location/eligibility verification** ([Compliance](#2-compliance)), and have confirmed with
       Kalshi how this applies to API trading from a hosted server.
 - [ ] Preflight passes against the environment you will trade on, ideally including a demo-environment
-      test order (`KALSHI_ENV=demo python -m kalshi.preflight --place-test-order`).
+      test order (`KALSHI_ENV=demo python -m trader.engine.preflight --place-test-order`).
 - [ ] Several nights of DRY results look sane in the dashboard.
 - [ ] A restore drill succeeded, a pause round trip worked, and alerts have fired a test notification.
 - [ ] `STRATEGY_*` limits (sizing, drawdown, exposure) are values you accept losing. Consider starting at 1-2%

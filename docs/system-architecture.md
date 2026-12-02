@@ -94,13 +94,13 @@ flowchart TB
     STRAT["trader.strategies.favorite_band.strategy<br/>+ trader.engine.sizing (pure functions)<br/>band, sizing, limit price, exposure cap"]
     PORT["Portfolio + HighWaterMark<br/>(in-memory cache, write-through)"]
     LEDG["Ledger (one sqlite3 connection,<br/>RLock, WAL)"]
-    ALERT["alerts.py<br/>daemon threads, 5s timeout"]
-    NBS["nba_scheduler.py<br/>games_from_kalshi_markets"]
+    ALERT["trader.engine.alerts<br/>daemon threads, 5s timeout"]
+    NBS["trader.engine.nba_scheduler<br/>games_from_kalshi_markets"]
   end
   KC["trader.kalshi KalshiClient<br/>signing, retries on GET, error mapping"]
   CFG["strategy_config.py + nba_trading/config.py<br/>(env-driven)"]
   DASHP["dashboard/app.py (Streamlit)<br/>dashboard/data.py (pure pandas)<br/>trader.ledger.read (SQL)"]
-  PF["kalshi/preflight.py<br/>(manual, read-only checks)"]
+  PF["trader.engine.preflight<br/>(manual, read-only checks)"]
   LSP["Litestream"]
   DB[("nba_ledger.sqlite")]
   KS[["STOP_TRADING file"]]
@@ -160,7 +160,7 @@ Scheduler jobs (all APScheduler 3.11.2, UTC, default in-memory store and thread 
 | `schedule-retry` | DateTrigger now + 10 min after a failed fetch | 600 s | No; the next rollover/restart rebuilds |
 | (main thread) | sleeps to 00:05 UTC, then `setup_daily_schedule` | n/a | n/a |
 
-### 2.2 Kalshi client (`src/trader/kalshi/`, `kalshi/preflight.py`)
+### 2.2 Kalshi client (`src/trader/kalshi/`, `src/trader/engine/preflight.py`)
 
 | Item | Behavior |
 |---|---|
@@ -170,7 +170,7 @@ Scheduler jobs (all APScheduler 3.11.2, UTC, default in-memory store and thread 
 | Orders | V2 endpoint `POST /portfolio/events/orders`, YES-leg bid, `time_in_force=good_till_canceled`, `expiration_time`, `self_trade_prevention_type=taker_at_cross`. |
 | Clock | `clock_skew_seconds` from the HTTP `Date` header of `/exchange/status` (about +-1 s accuracy). |
 | Pagination | `fetch_nba_markets` sends `limit=100` and does not follow the cursor (see 8.2 G6). |
-| Preflight | `python -m kalshi.preflight`: read-only checks of auth, balance units, orderbook shape, positions field. `--place-test-order` refuses unless `KALSHI_ENV=demo`. Manual tool, not part of the runtime. |
+| Preflight | `python -m trader.engine.preflight`: read-only checks of auth, balance units, orderbook shape, positions field. `--place-test-order` refuses unless `KALSHI_ENV=demo`. Manual tool, not part of the runtime. |
 
 ### 2.3 Frontend dashboard (`nba_trading/dashboard/`)
 
@@ -596,7 +596,7 @@ sequenceDiagram
   O->>NEW: litestream restore -if-db-not-exists -if-replica-exists (optionally -timestamp)
   NEW->>S3: fetch latest snapshot + WAL
   S3-->>NEW: /app/data/nba_ledger.sqlite
-  O->>NEW: kalshi.preflight (read-only), BOT_MODE=dry first
+  O->>NEW: trader.engine.preflight (read-only), BOT_MODE=dry first
   O->>NEW: docker compose up -d
   NEW->>K: first live game: reconcile lots vs positions, 409-dedupe any re-fired order
   Note over NEW,S3: STOP_TRADING and logs are not restored. Litestream continues the replica (new generation if the restored DB diverged).
@@ -716,7 +716,7 @@ separate writable volume; record toggles in an append-only file the bot ingests 
 | **G16** | Infra untested: Docker image build, compose wiring (incl. cross-container WAL access, `depends_on` ordering with Litestream starting before the DB exists, empty `LITESTREAM_ENDPOINT` for AWS), Litestream replication and restore, Healthchecks tuning, CI workflow (untracked, never run). Litestream guarantees in 4.8 are from its documented design, not from this repo. | all of section 2.4 | [D]/[A] |
 | **G17** | Postponed or delayed games: tip-off is frozen at schedule-build time from `expected_expiration_time`; the bot does not re-check before T-15. The order expires at the stored tip-off, which bounds exposure but may not match the real start. | `games_from_kalshi_markets` | [V] + [A] |
 | **G18** | `reconcile` only corrects *known* tickers; it never adopts Kalshi positions the bot did not create, and `open_cost` is based on limit prices. | `Portfolio.reconcile` | [V] |
-| **G19** | `nba_scheduler.get_tip_off_time` / `get_todays_schedule_map` / `NBA_SCOREBOARD_URL` are dead code (the schedule now comes from Kalshi). | `nba_scheduler.py` | [V] (no references in `nba_trading/`) |
+| **G19** | `nba_scheduler.get_tip_off_time` / `get_todays_schedule_map` / `NBA_SCOREBOARD_URL` are dead code (the schedule now comes from Kalshi). | `nba_scheduler.py` | **FIXED 2026-12-02**: deleted (migration step 5). [V] (no references in `nba_trading/`) |
 
 ### 8.3 Discrepancies: docs and comments vs code
 

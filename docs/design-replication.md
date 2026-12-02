@@ -80,7 +80,7 @@ Every method **raises** on transport errors (so callers can tell "not found" fro
   frontend's data is never older than ~30 s + upload time even when nothing changes.
 - Failures never crash it: log, back off (cap 30 s), keep trying. Track `last_success_at` and
   `consecutive_failures`. After `REPLICATION_ALERT_AFTER_SECONDS` (default 120) without a success, emit an
-  alert through the existing alert channel (`nba_trading.alerts.notify("ERROR","replication_stale",...)`)
+  alert through the existing alert channel (`trader.engine.alerts.notify("ERROR","replication_stale",...)`)
   at most once per cooldown; send a recovery notice (`INFO`/`WARNING` "replication_recovered").
 - Exposes `publish_once(store, db_path, ...) -> Manifest` (pure, testable) and `run_forever(...)`.
 - Also writes a tiny status file `REPLICATION_STATUS_FILE` (JSON: last_success_at, consecutive_failures,
