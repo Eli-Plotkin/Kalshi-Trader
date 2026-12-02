@@ -15,8 +15,8 @@ Three sizing strategies compared:
   In-sample Quarter Kelly      cheats by using full-sample Kelly (reference)
 
 Run:
-  python misprice_discovery/walk_forward_validation.py
-  python misprice_discovery/walk_forward_validation.py --warmup 30
+  python -m misprice_discovery.walk_forward_validation
+  python -m misprice_discovery.walk_forward_validation --warmup 30
 """
 
 from __future__ import annotations
@@ -28,13 +28,13 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from analyze_multisport import (
+from misprice_discovery.analyze_multisport import (
     ALPHA,
     bootstrap_mean_pnl,
     filter_strategy,
     load_dataset,
 )
-from kelly_simulator import (
+from misprice_discovery.kelly_simulator import (
     log_sharpe,
     max_drawdown_pct,
     pct_time_underwater,

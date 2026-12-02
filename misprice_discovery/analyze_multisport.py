@@ -10,8 +10,8 @@ the pre-game avg ask, hold to settlement, +(100-entry)¢ if won, -(entry)¢ if
 lost. LOW/HIGH come from `--low`/`--high` flags or the STRATEGY_PRICE_MIN/MAX settings.
 
 Run:
-    python misprice_discovery/analyze_multisport.py
-    python misprice_discovery/analyze_multisport.py --low 70 --high 99
+    python -m misprice_discovery.analyze_multisport
+    python -m misprice_discovery.analyze_multisport --low 70 --high 99
 Outputs:
     misprice_discovery/analysis_<low>_<high>_favorites.png
 """

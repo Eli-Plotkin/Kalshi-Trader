@@ -10,8 +10,8 @@ matplotlib.use("Agg")
 import numpy as np
 import pytest
 
-from build_multisport_research_dataset import FIELDNAMES
-from friction_simulator import (
+from misprice_discovery.build_multisport_research_dataset import FIELDNAMES
+from misprice_discovery.friction_simulator import (
     apply_friction,
     find_breakeven,
     main,

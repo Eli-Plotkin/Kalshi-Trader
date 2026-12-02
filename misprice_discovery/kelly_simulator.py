@@ -18,9 +18,9 @@ Per strategy we report: final bankroll, total return, max drawdown,
 log-Sharpe ratio, and fraction of time underwater.
 
 Run:
-  python misprice_discovery/kelly_simulator.py
-  python misprice_discovery/kelly_simulator.py --sport NFL --low 90 --high 99
-  python misprice_discovery/kelly_simulator.py --start 10000   # custom bankroll
+  python -m misprice_discovery.kelly_simulator
+  python -m misprice_discovery.kelly_simulator --sport NFL --low 90 --high 99
+  python -m misprice_discovery.kelly_simulator --start 10000   # custom bankroll
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from analyze_multisport import (
+from misprice_discovery.analyze_multisport import (
     ALPHA,
     N_BOOTSTRAP,
     bootstrap_mean_pnl,

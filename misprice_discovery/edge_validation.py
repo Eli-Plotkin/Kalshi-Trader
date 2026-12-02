@@ -26,8 +26,8 @@ PnL is per contract, hold-to-settlement, net of Kalshi's taker fee
 (0.07 * p * (1-p) per contract, unrounded).
 
 Run:
-  python misprice_discovery/edge_validation.py
-  python misprice_discovery/edge_validation.py --low <MIN> --high <MAX> --n-sims 20000
+  python -m misprice_discovery.edge_validation
+  python -m misprice_discovery.edge_validation --low <MIN> --high <MAX> --n-sims 20000
 """
 
 from __future__ import annotations

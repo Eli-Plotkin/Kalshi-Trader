@@ -17,8 +17,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from build_multisport_research_dataset import FIELDNAMES
-from kelly_simulator import (
+from misprice_discovery.build_multisport_research_dataset import FIELDNAMES
+from misprice_discovery.kelly_simulator import (
     derive_kelly_fractions,
     evaluate,
     log_sharpe,

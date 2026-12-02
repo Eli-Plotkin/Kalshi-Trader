@@ -18,14 +18,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from analyze_multisport import (
+from misprice_discovery.analyze_multisport import (
     ALPHA,
     bootstrap_mean_pnl,
     filter_strategy,
     load_dataset,
     null_envelope,
 )
-from build_multisport_research_dataset import FIELDNAMES as FIELDNAMES_SENTINEL
+from misprice_discovery.build_multisport_research_dataset import FIELDNAMES as FIELDNAMES_SENTINEL
 
 
 # ----------------------------------------------------------------------------
@@ -325,7 +325,7 @@ class TestSignalVsNoiseDiscrimination:
 
 def test_full_pipeline_writes_png(tmp_path, monkeypatch):
     """End-to-end: synthesize a small dataset, run main(), assert PNG exists."""
-    import analyze_multisport
+    from misprice_discovery import analyze_multisport
 
     csv_path = tmp_path / "ds.csv"
     png_path = tmp_path / "out.png"
@@ -360,13 +360,13 @@ def test_full_pipeline_writes_png(tmp_path, monkeypatch):
 
 
 def test_main_exits_when_dataset_missing(tmp_path):
-    import analyze_multisport
+    from misprice_discovery import analyze_multisport
     with pytest.raises(SystemExit, match="not found"):
         analyze_multisport.main(argv=["--dataset", str(tmp_path / "nope.csv")])
 
 
 def test_main_exits_when_no_games_in_band(tmp_path):
-    import analyze_multisport
+    from misprice_discovery import analyze_multisport
     csv_path = tmp_path / "ds.csv"
     rows = [_row(f"KX-{i}", f"2026-01-{i+1:02d}", "NBA", 80, True) for i in range(5)]
     _write_synthetic_csv(csv_path, rows)
@@ -376,7 +376,7 @@ def test_main_exits_when_no_games_in_band(tmp_path):
 
 def test_main_respects_low_high_args(tmp_path):
     """--low and --high actually filter the band, not just label the output."""
-    import analyze_multisport
+    from misprice_discovery import analyze_multisport
     csv_path = tmp_path / "ds.csv"
     png_path = tmp_path / "out_70_89.png"
     # Mix: 30 games at 75c (inside band), 30 games at 95c (outside).
@@ -396,7 +396,7 @@ def test_main_respects_low_high_args(tmp_path):
 
 
 def test_main_default_out_path_uses_band(tmp_path, monkeypatch, capsys):
-    import analyze_multisport
+    from misprice_discovery import analyze_multisport
     csv_path = tmp_path / "ds.csv"
     rows = [_row(f"KX-{i}", f"2026-01-{(i % 28) + 1:02d}", "NBA", 92, i % 2 == 0)
             for i in range(30)]

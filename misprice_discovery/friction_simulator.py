@@ -16,9 +16,9 @@ Strategy under test: walk-forward fixed-cap sizing on favorites in the
 configured price band. Defaults come from the discovery settings.
 
 Run:
-  python misprice_discovery/friction_simulator.py
-  python misprice_discovery/friction_simulator.py --sport NBA --low 90 --high 99
-  python misprice_discovery/friction_simulator.py --max-friction 4 --steps 9
+  python -m misprice_discovery.friction_simulator
+  python -m misprice_discovery.friction_simulator --sport NBA --low 90 --high 99
+  python -m misprice_discovery.friction_simulator --max-friction 4 --steps 9
 """
 
 from __future__ import annotations
@@ -30,8 +30,8 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from analyze_multisport import filter_strategy, load_dataset
-from kelly_simulator import log_sharpe, max_drawdown_pct, pct_time_underwater
+from misprice_discovery.analyze_multisport import filter_strategy, load_dataset
+from misprice_discovery.kelly_simulator import log_sharpe, max_drawdown_pct, pct_time_underwater
 
 DEFAULT_DATASET = "kalshi_multisport_research_dataset.csv"
 DEFAULT_OUT = "misprice_discovery/friction_simulator.png"

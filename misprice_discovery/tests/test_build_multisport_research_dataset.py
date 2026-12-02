@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from build_multisport_research_dataset import (
+from misprice_discovery.build_multisport_research_dataset import (
     FIELDNAMES,
     KALSHI_TO_API_ABBR,
     KNOWN_TEAMS_BY_SPORT,

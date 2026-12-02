@@ -5,11 +5,11 @@ from __future__ import annotations
 
 import pytest
 
-import analyze_multisport
-import edge_validation
-import friction_simulator
-import kelly_simulator
-import walk_forward_validation
+from misprice_discovery import analyze_multisport
+from misprice_discovery import edge_validation
+from misprice_discovery import friction_simulator
+from misprice_discovery import kelly_simulator
+from misprice_discovery import walk_forward_validation
 
 SCRIPTS = [analyze_multisport, edge_validation, friction_simulator, kelly_simulator,
            walk_forward_validation]
