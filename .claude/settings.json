@@ -1,0 +1,39 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(**/*.pem)",
+      "Read(**/*.key)",
+      "Read(./data/**)",
+      "Edit(./.importlinter)",
+      "Edit(./Makefile)",
+      "Edit(./pyproject.toml)",
+      "Edit(./scripts/gates/**)",
+      "Edit(./.claude/**)",
+      "Edit(./.github/workflows/**)",
+      "Edit(./docs/repo-structure.md)",
+      "Edit(./CLAUDE.md)",
+      "Bash(git push:*)",
+      "Bash(git config:*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|Read|Glob|Grep",
+        "hooks": [
+          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/gates/guard.py\" pre" }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/gates/guard.py\" post", "timeout": 120 }
+        ]
+      }
+    ]
+  }
+}

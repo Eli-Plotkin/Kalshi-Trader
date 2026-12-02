@@ -210,6 +210,8 @@ __marimo__/
 *.csv
 *.json
 *.key
+# Project hook settings are part of the gates and must be versioned (local overrides stay ignored).
+!.claude/settings.json
 
 # Generated analysis outputs — can reveal strategy specifics
 misprice_discovery/*.png
