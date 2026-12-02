@@ -1,4 +1,4 @@
-"""Orchestration tests for the pre-game job (nba_trading.cycle.pre_game_job).
+"""Orchestration tests for the pre-game job (trader.engine.cycle.pre_game_job).
 
 Covers the real-money safety properties: dry-run never orders or persists,
 client_order_id is deterministic, the game is marked fired only after the job

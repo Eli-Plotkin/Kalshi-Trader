@@ -4,4 +4,4 @@
 streamlit==1.66.1        # st.fragment(run_every=...), width="stretch"
 pandas==3.1.1
 boto3==1.43.124          # S3-compatible bucket (AWS S3 / Cloudflare R2 / Backblaze B2 / MinIO)
-python-dotenv==1.2.4     # nba_trading.config / strategy_config load a .env if one exists
+python-dotenv==1.2.4     # trader.dashboard.settings loads a local settings file if one exists

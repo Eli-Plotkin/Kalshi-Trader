@@ -1,7 +1,7 @@
 """trader.engine.settings gives exactly what the retired config modules gave.
 
 The bot used to read its settings from `nba_trading/config.py`, `kalshi/config.py` and
-`strategy_config.py`. Those modules are retired; the tables below are their values, recorded from
+`strategy_config.py`. Those modules were deleted; the tables below are their values, recorded from
 the modules themselves for the same two environments (only credentials; every variable set), so
 the new loader stays held to them in value and in exact type.
 """

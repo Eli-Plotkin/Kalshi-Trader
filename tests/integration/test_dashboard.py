@@ -775,7 +775,7 @@ def test_remote_app_touches_no_trading_module_even_after_login_and_pause(env, mo
     pause. If anything in the dashboard path imported or called into them, the run would raise ImportError."""
     for name in ("kalshi", "trader.kalshi", "trader.kalshi.session", "trader.kalshi.convert",
                  "trader.kalshi.read", "trader.kalshi.trade", "trader.engine.preflight", "agent_trader", "apscheduler",
-                 "apscheduler.schedulers.background", "nba_trading.executor") + ENGINE_MODULES:
+                 "apscheduler.schedulers.background") + ENGINE_MODULES:
         monkeypatch.setitem(sys.modules, name, None)               # None => `import name` raises ImportError
     _sync(env)
     at = _login(_run())

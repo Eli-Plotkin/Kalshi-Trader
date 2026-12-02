@@ -4,7 +4,7 @@
 overrides a variable that is already set) and returns a frozen `Settings`. Nothing is read at import
 time (rules D1, D2): each script calls `load_settings()` once, when it parses its command line.
 
-These are the values the research scripts used to take from `strategy_config.py` and
+These are the values the research scripts used to take from the retired `strategy_config.py` and
 `os.getenv`, with the same variables, defaults and validation:
 
 - `STRATEGY_PRICE_MIN`, `STRATEGY_PRICE_MAX`: the default price band in cents (50 and 99).
@@ -28,7 +28,7 @@ class Settings:
 
 
 def _strict_int(env: Mapping[str, str], name: str, default: int) -> int:
-    """strategy_config's rule: unset or empty means the default; anything else must parse."""
+    """The STRATEGY_* rule: unset or empty means the default; anything else must parse."""
     raw = env.get(name)
     return int(raw) if raw not in (None, "") else default
 

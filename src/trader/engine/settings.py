@@ -5,7 +5,9 @@ overrides a variable that is already set) and returns a frozen `Settings`. Nothi
 time (rules D1, D2): the engine calls `load_settings()` once at startup and passes the object, or
 pieces of it, down.
 
-It covers everything the old modules read, with the same names, defaults and validation:
+It covers everything the old config modules read, with the same names, defaults and validation
+(those modules were deleted in the restructure; `tests/test_settings_retired_values.py` pins
+their values):
 
 - `kalshi/config.py`: `KALSHI_ENV` (prod or demo), `BASE_URL`, `API_KEY_ID`, `PRIVATE_KEY_PATH`.
   Missing credentials or an unknown `KALSHI_ENV` raise `ValueError`, as before.
@@ -34,13 +36,13 @@ BASE_URLS = {
 
 @dataclass(frozen=True)
 class Settings:
-    # --- Kalshi (kalshi/config.py) ---
+    # --- Kalshi (from the retired kalshi/config.py) ---
     KALSHI_ENV: str
     BASE_URL: str
     API_KEY_ID: str
     PRIVATE_KEY_PATH: str
 
-    # --- Strategy (strategy_config.py, under nba_trading/config.py's names) ---
+    # --- Strategy (from the retired strategy_config.py, under nba_trading/config.py's names) ---
     FAVORITE_PRICE_MIN: int
     FAVORITE_PRICE_MAX: int
     BANKROLL_FRACTION: float
@@ -48,7 +50,7 @@ class Settings:
     MAX_DRAWDOWN_PCT: float
     MAX_EXPOSURE_PCT: float
 
-    # --- Files (nba_trading/config.py) ---
+    # --- Files (from the retired nba_trading/config.py) ---
     SCHEDULE_FILE: str
     PORTFOLIO_FILE: str
     HIGH_WATER_FILE: str
@@ -67,7 +69,7 @@ class Settings:
     CONTROL_ALERT_AFTER_SECONDS: float
     CONTROL_FIRST_READ_TIMEOUT_SECONDS: float
 
-    # --- Fixed constants (not read from the environment; see nba_trading/config.py for why) ---
+    # --- Fixed constants (not read from the environment; kept here so the engine has one settings object) ---
     PRE_GAME_MISFIRE_GRACE_SECONDS: int = 300
     CONFIRM_FILL_MISFIRE_GRACE_SECONDS: int = 3600
     HEALTH_MISFIRE_GRACE_SECONDS: int = 300
@@ -90,7 +92,7 @@ def _repo_root() -> str:
 
 
 def _strict_int(env: Mapping[str, str], name: str, default: int) -> int:
-    """strategy_config's rule: unset or empty means the default; anything else must parse."""
+    """The STRATEGY_* rule: unset or empty means the default; anything else must parse."""
     raw = env.get(name)
     return int(raw) if raw not in (None, "") else default
 
@@ -101,7 +103,7 @@ def _strict_float(env: Mapping[str, str], name: str, default: float) -> float:
 
 
 def _lenient_float(env: Mapping[str, str], name: str, default: float) -> float:
-    """nba_trading/config.py's rule: a malformed value falls back to the default."""
+    """The lenient rule: a malformed value falls back to the default."""
     try:
         return float(env.get(name, "") or default)
     except ValueError:

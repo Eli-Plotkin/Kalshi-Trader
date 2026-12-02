@@ -11,7 +11,7 @@ Two modes (DASHBOARD_MODE):
   remote  deployed on a separate host with no Kalshi credentials: a background thread syncs the
           ledger snapshot from the bucket, everything sits behind DASHBOARD_PASSWORD, a freshness
           banner shows how old the data is, and the only control is "Request pause" (resume is
-          done on the backend server). This file must never import kalshi.* or trader.engine.runner.
+          done on the backend server). This file must never import trader.kalshi or trader.engine.
 """
 from __future__ import annotations
 

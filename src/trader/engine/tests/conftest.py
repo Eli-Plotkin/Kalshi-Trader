@@ -1,4 +1,4 @@
-"""Shared test setup for nba_trading."""
+"""Shared test setup for the trader.engine tests."""
 
 import pytest
 
