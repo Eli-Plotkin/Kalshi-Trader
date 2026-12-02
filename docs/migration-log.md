@@ -73,7 +73,8 @@ Moved (`kalshi/client.py` is deleted; every unit moved unchanged, checked by H3)
 - Importers: `nba_trading/main.py` and `kalshi/preflight.py` import `KalshiClient` from
   `trader.kalshi.trade`; `nba_trading/tests/test_review_fixes.py` takes `MAX_RETRY_AFTER_SECONDS`
   from `trader.kalshi.session`; `nba_trading/tests/test_dashboard_remote.py` blocks
-  `trader.kalshi` (the whole new client package) where it blocked `kalshi.client`.
+  `trader.kalshi` where it blocked `kalshi.client` (see the review fix below: the submodules
+  are now blocked by name too).
 
 Left in place, as instructed: `kalshi/config.py` (reads the environment), `kalshi/preflight.py` and
 its test `kalshi/tests/test_preflight.py` (it imports `kalshi.preflight`, so it cannot live in
@@ -113,6 +114,19 @@ Commits:
 - `change: point the docs at the Kalshi client's new home`: README package table,
   `architecture.md`, `design-g4-reconciliation.md`, `system-architecture.md`.
 - `change: log step 2 kalshi`: this entry.
+
+Review fix (new commits; the ones above are unchanged):
+
+- `change: block every trader.kalshi module in the dashboard isolation tests`: the move had left
+  `test_remote_app_touches_no_trading_module_even_after_login_and_pause` blocking only the parent
+  `trader.kalshi`. Setting a parent to `None` in `sys.modules` does not stop an import of a
+  submodule that is already cached (a full run imports `nba_trading.main` first, which caches
+  `trader.kalshi.trade`), so the test had got weaker than when it named `kalshi.client`. It now
+  also blocks `trader.kalshi.session`, `.convert`, `.read` and `.trade`. The three other isolation
+  checks in that file (`FORBIDDEN_PREFIXES` and the two subprocess `sys.modules` scans) matched only
+  the top-level name `kalshi`, so they no longer saw the moved client either; they now also reject
+  `trader.kalshi` and its submodules. Passing tests stay at 1,091.
+- `change: log step 2 kalshi`: this update to the entry.
 
 Later: the pre-existing unused `except ... as e` in `get_orderbook` and `cancel_order` (pyflakes)
 was moved as is. Dockerfiles needed no change (they already copy `src/` and still copy `kalshi/`
