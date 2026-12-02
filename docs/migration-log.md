@@ -285,3 +285,96 @@ Later:
   describes the plan, so nothing to do.
 - The strategy test file keeps its pre-existing unused `import pytest` (pyflakes).
 - Images not built; both already copy `src/`, so no Dockerfile change was needed.
+
+### Step: 5 engine support
+
+New: `src/trader/engine/settings.py`. A frozen dataclass `Settings` and `load_settings(environ=None)`.
+With no argument it calls `load_dotenv()` and reads `os.environ`, at call time only (D1, D2); a mapping
+can be passed instead (tests). It covers everything the three old config modules read:
+
+- `kalshi/config.py`: `KALSHI_ENV` (lower-cased; not prod/demo raises `ValueError`), `BASE_URL`,
+  `API_KEY_ID`, `PRIVATE_KEY_PATH` (missing or empty raises the same `ValueError` text). `BASE_URLS` is a
+  module constant.
+- `strategy_config.py`: the `STRATEGY_*` variables, strict as before (empty means default, garbage
+  raises), under the names `nba_trading/config.py` re-exported them as (`FAVORITE_PRICE_MIN`,
+  `LIMIT_PRICE_BUFFER_CENTS`, ...).
+- `nba_trading/config.py`: file paths, alert settings, remote-pause timing (lenient where the old code
+  was: `ALERT_COOLDOWN_MINUTES`, `CONTROL_FIRST_READ_TIMEOUT_SECONDS`; strict for `CONTROL_POLL_SECONDS`
+  and `CONTROL_ALERT_AFTER_SECONDS`), and the fixed scheduler/retry/skew/liveness constants as fields
+  with defaults (not read from the environment), so the engine has one settings object.
+- `KILL_SWITCH_FILE` still defaults to `<repo root>/STOP_TRADING`; the root is now found from
+  `src/trader/engine/` (three levels up), the same directory locally and in the image (`/app`).
+
+Not wired into the bot yet (main.py moves in step 6); `nba_trading/config.py`, `strategy_config.py` and
+`kalshi/config.py` are unchanged and still used by main, the dashboard, control and discovery.
+
+Moved (one `move:` commit, checked by H3):
+
+- `nba_trading/{alerts,liveness,portfolio,nba_scheduler}.py` and `kalshi/preflight.py` ->
+  `src/trader/engine/`. None reads the environment: alerts gets its settings through `configure()`,
+  preflight's `main()` calls `load_settings()` at startup, the rest never read settings.
+- Tests -> `src/trader/engine/tests/`: `test_alerts.py`, `test_portfolio.py`, `test_nba_scheduler.py`,
+  `test_preflight.py` whole; the two pure tests of `test_liveness.py` (round trip, tolerant read). The
+  three liveness tests that use the publisher CLI's `read_beacon` stay in `nba_trading/tests/test_liveness.py`.
+- Importers: `nba_trading/main.py`, `nba_trading/replication/publisher.py`, `nba_trading/tests/` (conftest,
+  concurrency, control_latch, main, state_store, wiring, replication_publisher, liveness) and the
+  dashboard isolation test's blocked-module list (`kalshi.preflight` -> `trader.engine.preflight`).
+- `kalshi/tests/` was left with only an empty `__init__.py` and is removed. `kalshi/` now holds only
+  `config.py`.
+- Passing tests: 1,112 (1,093 plus 19 new, below).
+
+Design choices:
+
+- Attribute names are the old module attributes, upper case, so step 6 can swap `config.X` for
+  `settings.X` at each use, and alerts can read the old `config` module and the new `Settings` alike.
+- One flat object rather than nested sections: what the engine reads today is one module's worth of
+  names. Pieces are passed down by value or by the object.
+- Alerts keep a module-level settings reference set by `configure(settings)` and read at each call,
+  rather than becoming a class: callers keep `alerts.notify(level, kind, message)` (the publisher's
+  `on_alert` callback signature), and tests that patch `config` attributes still see the change. Until
+  configured, every alert function is a silent no-op, as with nothing configured before.
+- `nba_trading/main.py` calls `alerts.configure(config)` at import, right after its imports, so every path
+  that sent alerts before (including tests that call `main._event` without `run_bot`) still does. The
+  publisher CLI configures alerts in `main()`, just before its loop, the only place it uses them.
+
+`change:` commits, and why:
+
+- `change: add trader.engine.settings, one typed settings object loaded on demand`: the loader, 12 engine
+  tests (defaults, every variable, validation, leniency, immutability, `.env` loaded only with no
+  argument), and `nba_trading/tests/test_settings_parity.py` (2 tests): the new loader on the test
+  process's environment equals every old `config`/`kalshi.config` attribute in value and type, and every
+  public old setting has a field. It lives on the old side because engine tests may not import old code;
+  it goes when the old config modules do.
+- `change: give alerts its settings through configure() instead of importing config`: the engine may not
+  import `nba_trading.config`. `test_alerts.py` now hands alerts its own `SimpleNamespace` (the test bodies
+  only changed `config` to `settings`); new tests: `configure()` is used by later calls, no settings at all
+  is a no-op, main wires `config`, the publisher CLI wires `config`.
+- `change: read preflight's Kalshi credentials through trader.engine.settings`: preflight imported
+  `kalshi.config`. Same variables, defaults and errors. One visible difference: `load_settings()` also
+  validates the strategy and bot settings, so a malformed `STRATEGY_*` number now stops preflight too
+  (D2 asks for all settings validated at startup). New test pins the wiring (client built from the
+  settings, env printed).
+- `change: delete the unused NBA scoreboard functions from the scheduler`: `get_tip_off_time`,
+  `get_todays_schedule_map`, `NBA_SCOREBOARD_URL` and the `requests` import only they used. No callers, no
+  tests. (`misprice_discovery/helpers.py` has its own, different `NBA_SCOREBOARD_URL`; untouched.)
+- `change: point the docs at the engine modules' new homes`: README (package table, preflight command),
+  `architecture.md`, `deployment.md` (preflight commands), `design-replication.md`, `system-architecture.md`
+  (diagram nodes, preflight row, G19 marked fixed).
+- `change: log step 5 engine support`: this entry.
+
+Later:
+
+- Step 6: build `Settings` once in the bot's startup and pass it down; replace `config.X` with it in main,
+  call `alerts.configure(settings)` there instead of at import, and drop `nba_trading/config.py`,
+  `strategy_config.py` (for the bot) and `kalshi/config.py` with `test_settings_parity.py`. Tests that patch
+  `config` attributes will need `dataclasses.replace` or a settings fixture. The Makefile's fake
+  credentials (`TEST_ENV`) can go once nothing reads credentials at import (a person edits the Makefile).
+- `misprice_discovery/` still imports `strategy_config` (discovery, step 8, needs its own settings).
+- `nba_trading/control.py` and the dashboard still read `nba_trading.config` (steps 6 and 7).
+- Operators: the preflight command is now `python -m trader.engine.preflight` (docs updated); in the bot
+  image it needs `PYTHONPATH=/app/src:/app`, which the Dockerfile already sets. Images not built.
+- CI (protected) does not name `kalshi/tests` or the moved modules; its image import check
+  (`import nba_trading.main, nba_trading.replication.publisher, ...`) still works, since those import the
+  engine modules through `src/`. Nothing new for the person updating CI after phase 1.
+- Committing with `git commit -a` fails here: the gate self-tests run git while the hook's temporary
+  index (`GIT_INDEX_FILE`) is set and leave a stray entry. Stage with `git add` and commit without `-a`.
