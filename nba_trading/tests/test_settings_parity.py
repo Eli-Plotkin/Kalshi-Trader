@@ -1,4 +1,5 @@
-"""The new settings loader (trader.engine.settings) gives the same values as the old config modules.
+"""The new settings loaders (trader.engine.settings, trader.dashboard.settings) give the same values as
+the old config modules.
 
 Lives on the old side because only old code may import both. Goes away with the old config modules.
 """
@@ -37,3 +38,11 @@ def test_every_public_old_setting_has_a_field():
     old = {n for n in vars(config) if n.isupper() and not n.startswith("_")}
     old |= {n for n in vars(kalshi_config) if n.isupper() and n != "BASE_URLS"}
     assert old <= fields, sorted(old - fields)
+
+
+def test_dashboard_loader_matches_what_the_dashboard_read_from_config():
+    from trader.dashboard.settings import load_settings as load_dashboard_settings
+    s = load_dashboard_settings(dict(os.environ))
+    for name in ("LEDGER_FILE", "KILL_SWITCH_FILE", "MAX_DRAWDOWN_PCT", "MAX_EXPOSURE_PCT"):
+        assert getattr(s, name) == getattr(config, name), name
+        assert type(getattr(s, name)) is type(getattr(config, name)), name

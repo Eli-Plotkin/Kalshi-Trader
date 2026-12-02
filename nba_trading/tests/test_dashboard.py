@@ -168,9 +168,8 @@ def test_app_renders_with_data_and_when_empty(seeded, tmp_path, monkeypatch):
 def test_kill_toggle_writes_and_clears_the_real_file(seeded, tmp_path, monkeypatch):
     pytest.importorskip("streamlit")
     from streamlit.testing.v1 import AppTest
-    from nba_trading import config
     kill = tmp_path / "STOP_TRADING"
-    monkeypatch.setattr(config, "KILL_SWITCH_FILE", str(kill))
+    monkeypatch.setenv("KILL_SWITCH_FILE", str(kill))
     monkeypatch.setenv("LEDGER_FILE", str(seeded))
     path = str(Path(__file__).resolve().parents[1] / "dashboard" / "app.py")
 
@@ -232,9 +231,8 @@ def test_external_kill_switch_changes_are_never_reverted_by_a_refresh(seeded, tm
     """A `touch STOP_TRADING` from a terminal must survive the dashboard's periodic rerun."""
     pytest.importorskip("streamlit")
     from streamlit.testing.v1 import AppTest
-    from nba_trading import config
     kill = tmp_path / "STOP_TRADING"
-    monkeypatch.setattr(config, "KILL_SWITCH_FILE", str(kill))
+    monkeypatch.setenv("KILL_SWITCH_FILE", str(kill))
     monkeypatch.setenv("LEDGER_FILE", str(seeded))
     at = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "dashboard" / "app.py"),
                            default_timeout=30).run()

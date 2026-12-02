@@ -23,9 +23,11 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
 import pandas as pd
 import streamlit as st
 
-from nba_trading import config
 from nba_trading.dashboard import auth, data, freshness, remote
+from trader.dashboard.settings import load_settings
 from trader.ledger.read import ReadError, connect_ro
+
+SETTINGS = load_settings()
 
 st.set_page_config(page_title="NBA Bot", layout="wide")
 
@@ -38,7 +40,7 @@ except ValueError as _bad_mode:
 # Password gate: in remote mode nothing below this line runs until the viewer is signed in.
 auth.gate(remote=REMOTE)
 
-LEDGER_PATH = remote.ledger_path() if REMOTE else os.environ.get("LEDGER_FILE", config.LEDGER_FILE)
+LEDGER_PATH = remote.ledger_path() if REMOTE else SETTINGS.LEDGER_FILE
 
 REFRESH_SECONDS = 10
 BANNER_REFRESH_SECONDS = 10
@@ -85,7 +87,7 @@ def _on_kill_toggle():
     """Runs only when the user clicks the toggle, never on a periodic refresh."""
     if not _signed_in():
         return
-    data.set_kill_switch(config.KILL_SWITCH_FILE, st.session_state["kill_toggle"])
+    data.set_kill_switch(SETTINGS.KILL_SWITCH_FILE, st.session_state["kill_toggle"])
 
 
 def _on_pause_request():
@@ -158,7 +160,7 @@ def render():
 
     # ---- status strip ----
     age = data.heartbeat_age_minutes(events)
-    kill = (not REMOTE) and os.path.exists(config.KILL_SWITCH_FILE)
+    kill = (not REMOTE) and os.path.exists(SETTINGS.KILL_SWITCH_FILE)
     pause = pause_error = pstat = None
     if REMOTE:
         pause, pause_error = remote.current_pause()
@@ -191,16 +193,16 @@ def render():
         s = snaps.sort_values("ts").iloc[-1]
         c3.metric("Equity", f"${s['equity_cents'] / 100:,.2f}")
         c4.metric("Cash / open", f"${s['balance_cents'] / 100:,.2f} / ${s['open_cost_cents'] / 100:,.2f}")
-        # Limits come from this process's config, which in remote mode is not the backend's: omit them.
+        # Limits come from this process's settings, which in remote mode is not the backend's: omit them.
         c5.metric("Drawdown", f"{s['drawdown_pct']:.1f}%",
-                  None if REMOTE else f"limit {config.MAX_DRAWDOWN_PCT:.0f}%", delta_color="off")
+                  None if REMOTE else f"limit {SETTINGS.MAX_DRAWDOWN_PCT:.0f}%", delta_color="off")
     if REMOTE:
         _remote_pause_panel(pstat)
     if last_dec is not None:
         mode = "DRY RUN" if last_dec["dry_run"] else "LIVE"
         st.caption(f"Mode (last decision): **{mode}** | band {int(last_dec['band_min'])}-{int(last_dec['band_max'])}c | "
                    f"{last_dec['fraction']:.0%} of equity per trade"
-                   + ("" if REMOTE else f" | exposure cap {config.MAX_EXPOSURE_PCT:.0f}%"))
+                   + ("" if REMOTE else f" | exposure cap {SETTINGS.MAX_EXPOSURE_PCT:.0f}%"))
     if (not REMOTE) and age is not None and age >= 45:      # remote: the banner owns bot liveness
         st.error("No heartbeat in 45+ minutes -- the bot may have stopped.")
     crit = events[events["level"] == "CRITICAL"]
