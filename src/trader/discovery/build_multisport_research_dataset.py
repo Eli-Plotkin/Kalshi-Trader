@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 
 ET_TZ = ZoneInfo("America/New_York")
 
-from misprice_discovery.build_nba_research_dataset import (
+from trader.discovery.build_nba_research_dataset import (
     BASE_URL,
     DESCRIPTION_PREFIX,
     PRE_TIP_LOOKBACK_MINUTES,

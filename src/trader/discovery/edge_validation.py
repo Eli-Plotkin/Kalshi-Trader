@@ -26,8 +26,8 @@ PnL is per contract, hold-to-settlement, net of Kalshi's taker fee
 (0.07 * p * (1-p) per contract, unrounded).
 
 Run:
-  python -m misprice_discovery.edge_validation
-  python -m misprice_discovery.edge_validation --low <MIN> --high <MAX> --n-sims 20000
+  python -m trader.discovery.edge_validation
+  python -m trader.discovery.edge_validation --low <MIN> --high <MAX> --n-sims 20000
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ import pandas as pd
 from trader.discovery.settings import load_settings
 
 DEFAULT_DATASET = "kalshi_nba_research_dataset.csv"
-DEFAULT_OUT = "misprice_discovery/edge_validation.png"
+DEFAULT_OUT = "src/trader/discovery/edge_validation.png"
 DEFAULT_SEARCH_LOWS = tuple(range(85, 96))   # candidate lower edges searched
 DEFAULT_MIN_TRAIN_TRADES = 15                # a band needs this many past trades to be eligible
 DEFAULT_MIN_TRAIN_MONTHS = 3

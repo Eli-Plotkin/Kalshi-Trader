@@ -15,8 +15,8 @@ Three sizing strategies compared:
   In-sample Quarter Kelly      cheats by using full-sample Kelly (reference)
 
 Run:
-  python -m misprice_discovery.walk_forward_validation
-  python -m misprice_discovery.walk_forward_validation --warmup 30
+  python -m trader.discovery.walk_forward_validation
+  python -m trader.discovery.walk_forward_validation --warmup 30
 """
 
 from __future__ import annotations
@@ -28,13 +28,13 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from misprice_discovery.analyze_multisport import (
+from trader.discovery.analyze_multisport import (
     ALPHA,
     bootstrap_mean_pnl,
     filter_strategy,
     load_dataset,
 )
-from misprice_discovery.kelly_simulator import (
+from trader.discovery.kelly_simulator import (
     log_sharpe,
     max_drawdown_pct,
     pct_time_underwater,
@@ -42,7 +42,7 @@ from misprice_discovery.kelly_simulator import (
 )
 
 DEFAULT_DATASET = "kalshi_multisport_research_dataset.csv"
-DEFAULT_OUT = "misprice_discovery/walk_forward_validation.png"
+DEFAULT_OUT = "src/trader/discovery/walk_forward_validation.png"
 from trader.discovery.settings import load_settings
 
 # Sport and band defaults come from the settings (STRATEGY_SPORT, STRATEGY_PRICE_MIN/MAX),

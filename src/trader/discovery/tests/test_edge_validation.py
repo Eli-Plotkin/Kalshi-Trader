@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from misprice_discovery.edge_validation import (
+from trader.discovery.edge_validation import (
     calibration_table,
     band_loss_pvalue,
     fit_bias_curve,

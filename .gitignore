@@ -214,7 +214,7 @@ __marimo__/
 !.claude/settings.json
 
 # Generated analysis outputs — can reveal strategy specifics
-misprice_discovery/*.png
+src/trader/discovery/*.png
 
 # Generated local scanner state
 data/sportsbook_sourced.sqlite*

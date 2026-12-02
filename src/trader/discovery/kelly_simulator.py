@@ -18,9 +18,9 @@ Per strategy we report: final bankroll, total return, max drawdown,
 log-Sharpe ratio, and fraction of time underwater.
 
 Run:
-  python -m misprice_discovery.kelly_simulator
-  python -m misprice_discovery.kelly_simulator --sport NFL --low 90 --high 99
-  python -m misprice_discovery.kelly_simulator --start 10000   # custom bankroll
+  python -m trader.discovery.kelly_simulator
+  python -m trader.discovery.kelly_simulator --sport NFL --low 90 --high 99
+  python -m trader.discovery.kelly_simulator --start 10000   # custom bankroll
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from misprice_discovery.analyze_multisport import (
+from trader.discovery.analyze_multisport import (
     ALPHA,
     N_BOOTSTRAP,
     bootstrap_mean_pnl,
@@ -41,7 +41,7 @@ from misprice_discovery.analyze_multisport import (
 )
 
 DEFAULT_DATASET = "kalshi_multisport_research_dataset.csv"
-DEFAULT_OUT = "misprice_discovery/kelly_bankroll_simulation.png"
+DEFAULT_OUT = "src/trader/discovery/kelly_bankroll_simulation.png"
 from trader.discovery.settings import load_settings
 
 # Sport and band defaults come from the settings (STRATEGY_SPORT, STRATEGY_PRICE_MIN/MAX),

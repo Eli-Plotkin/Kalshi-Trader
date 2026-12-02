@@ -10,10 +10,10 @@ the pre-game avg ask, hold to settlement, +(100-entry)¢ if won, -(entry)¢ if
 lost. LOW/HIGH come from `--low`/`--high` flags or the STRATEGY_PRICE_MIN/MAX settings.
 
 Run:
-    python -m misprice_discovery.analyze_multisport
-    python -m misprice_discovery.analyze_multisport --low 70 --high 99
+    python -m trader.discovery.analyze_multisport
+    python -m trader.discovery.analyze_multisport --low 70 --high 99
 Outputs:
-    misprice_discovery/analysis_<low>_<high>_favorites.png
+    src/trader/discovery/analysis_<low>_<high>_favorites.png
 """
 
 from __future__ import annotations
@@ -245,7 +245,7 @@ def main(argv=None):
     args = _parse_args(argv)
     low, high = args.low, args.high
     dataset_path = args.dataset
-    out_path = args.out or f"misprice_discovery/analysis_{low}_{high}_favorites.png"
+    out_path = args.out or f"src/trader/discovery/analysis_{low}_{high}_favorites.png"
 
     # Update module-level constants so plot helpers pick up the new band.
     global PRICE_LOW, PRICE_HIGH

@@ -16,8 +16,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from misprice_discovery.build_multisport_research_dataset import FIELDNAMES
-from misprice_discovery.walk_forward_validation import (
+from trader.discovery.build_multisport_research_dataset import FIELDNAMES
+from trader.discovery.walk_forward_validation import (
     kelly_from_history,
     main,
     simulate_fixed_fraction,
