@@ -2,8 +2,8 @@
 
     python -m nba_trading.control status | pause [--reason ...] | resume
 
-The pause documents, the latch and the poller live in trader.ledger.control. The store comes from
-nba_trading.replication.store (imported lazily).
+The pause documents, the latch and the poller live in trader.ledger.control. The control store is
+built from the environment by nba_trading.replication.store.build_store.
 """
 
 from __future__ import annotations
@@ -15,25 +15,8 @@ import sys
 from trader.ledger.control import (
     ACK_KEY, KEY, _now_iso, _one_line, clear_ack, clear_pause, read_ack, read_state, request_pause,
     write_latch_file)
+from nba_trading.replication import store as replicate
 from trader.engine.settings import load_settings
-
-
-# ------------------------------------------------------------------ store from env
-# The store itself is built by nba_trading.replication.store.control_store_from_env (imported lazily).
-
-def store_configured(env=None) -> bool:
-    from nba_trading.replication.store import any_env_set
-    env = os.environ if env is None else env
-    return any_env_set(env, "CONTROL_BUCKET", "CONTROL_LOCAL_DIR", "REPLICATION_BUCKET", "REPLICATION_LOCAL_DIR")
-
-
-def build_store():
-    """Return the control store described by the environment, or None if none is configured.
-    Exceptions from building the store propagate."""
-    if not store_configured():
-        return None
-    from nba_trading.replication.store import control_store_from_env
-    return control_store_from_env()
 
 
 # ------------------------------------------------------------------ CLI
@@ -136,7 +119,7 @@ def main(argv=None, out=None) -> int:
     args = parser.parse_args(argv)
     kill_switch = load_settings(require_credentials=False).KILL_SWITCH_FILE
     try:
-        store = build_store()
+        store = replicate.build_store()
     except Exception as e:
         print(f"cannot build the control store: {type(e).__name__}: {e}", file=out)
         store = None

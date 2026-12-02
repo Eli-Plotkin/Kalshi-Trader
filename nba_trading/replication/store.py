@@ -3,6 +3,8 @@
 * ``store_from_env`` builds a ``LocalDirStore`` or ``S3Store`` (trader.ledger.replication.store) from
   ``<PREFIX>_*`` variables, REPLICATION_* by default.
 * ``control_store_from_env`` builds the remote-pause control store from CONTROL_* (else REPLICATION_*).
+* ``build_store`` is the control store if one is configured, else None (the bot and the admin
+  command line use it).
 """
 
 from __future__ import annotations
@@ -58,3 +60,16 @@ def control_store_from_env(env=None):
     if any_env_set(env, "CONTROL_BUCKET", "CONTROL_LOCAL_DIR"):
         return store_from_env("CONTROL", env)
     return store_from_env("REPLICATION", env)
+
+
+def store_configured(env=None) -> bool:
+    env = os.environ if env is None else env
+    return any_env_set(env, "CONTROL_BUCKET", "CONTROL_LOCAL_DIR", "REPLICATION_BUCKET", "REPLICATION_LOCAL_DIR")
+
+
+def build_store():
+    """Return the control store described by the environment, or None if none is configured.
+    Exceptions from building the store propagate."""
+    if not store_configured():
+        return None
+    return control_store_from_env()

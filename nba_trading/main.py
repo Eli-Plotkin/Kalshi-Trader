@@ -35,7 +35,7 @@ from trader.engine import sizing
 from trader.ledger.write import Ledger
 from trader.strategies.favorite_band import strategy
 from trader.engine import alerts, nba_scheduler
-from nba_trading import control
+from nba_trading.replication import store as replicate
 from trader.engine.portfolio import HighWaterMark, Portfolio
 from trader.engine.settings import load_settings
 
@@ -47,7 +47,7 @@ LEDGER = None
 # The running scheduler, set by _run_loop(). Jobs that need to queue follow-up jobs (the health
 # job resolving a lost order) use this; None means no scheduler is available.
 SCHEDULER = None
-# The remote-pause poller (nba_trading.control), set by _run_locked() when a replication store is
+# The remote-pause poller (trader.ledger.control), set by _run_locked() when a replication store is
 # configured; None means remote pause is unavailable (the local STOP_TRADING file still works).
 CONTROL_POLLER = None
 # True when a control store IS configured but the poller could not be built (bad credentials...):
@@ -119,7 +119,7 @@ def _start_control_poller():
     global CONTROL_POLLER, CONTROL_BUILD_FAILED
     CONTROL_BUILD_FAILED = False
     try:
-        store = control.build_store()
+        store = replicate.build_store()
         if store is None:
             logging.info("Remote pause disabled (no CONTROL_* / REPLICATION_* bucket configured).")
             return

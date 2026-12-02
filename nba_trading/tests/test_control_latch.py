@@ -10,6 +10,7 @@ import os
 import pytest
 
 from nba_trading import control, main
+from nba_trading.replication import store as replicate
 from nba_trading.tests.fakes import use_kill_switch, use_settings
 from nba_trading.replication.store import control_store_from_env
 from nba_trading.tests.test_main import FakeClient, FakeScheduler, env  # noqa: F401  (fixtures)
@@ -74,11 +75,11 @@ def test_admin_resume_lets_a_running_bot_trade_again():
     out = io.StringIO()
     os.environ["CONTROL_LOCAL_DIR"] = "unused"          # build_store is patched below
     try:
-        orig = control.build_store
-        control.build_store = lambda: s
+        orig = replicate.build_store
+        replicate.build_store = lambda: s
         assert control.main(["resume"], out=out) == 0
     finally:
-        control.build_store = orig
+        replicate.build_store = orig
         del os.environ["CONTROL_LOCAL_DIR"]
     assert not os.path.exists(main.SETTINGS.KILL_SWITCH_FILE) and ACK_KEY not in s.data
     p.poll_once()
@@ -175,11 +176,11 @@ def test_first_successful_read_with_a_pause_keeps_it_closed():
 def test_configured_but_unbuildable_store_refuses_live_orders(monkeypatch):
     def boom():
         raise RuntimeError("bad credentials")
-    monkeypatch.setattr(control, "build_store", boom)
+    monkeypatch.setattr(replicate, "build_store", boom)
     main._start_control_poller()
     assert main.CONTROL_POLLER is None and main.CONTROL_BUILD_FAILED
     assert main.kill_switch_active(False) is True and main.kill_switch_active(True) is False
-    monkeypatch.setattr(control, "build_store", lambda: None)     # not configured at all: not blocked
+    monkeypatch.setattr(replicate, "build_store", lambda: None)     # not configured at all: not blocked
     main._start_control_poller()
     assert not main.CONTROL_BUILD_FAILED and main.kill_switch_active(False) is False
 
@@ -350,12 +351,12 @@ def test_control_store_prefers_control_vars_then_falls_back(tmp_path):
 
 
 def test_build_store_uses_the_control_variables(tmp_path, monkeypatch):
-    assert control.build_store() is None
+    assert replicate.build_store() is None
     monkeypatch.setenv("CONTROL_LOCAL_DIR", str(tmp_path / "ctl"))
-    st = control.build_store()
+    st = replicate.build_store()
     st.put_bytes(KEY, b"{}")
     assert (tmp_path / "ctl" / "control" / "pause.json").exists()
-    assert control.store_configured()
+    assert replicate.store_configured()
 
 
 def test_control_store_s3_uses_control_credentials_and_default_prefix(monkeypatch):
@@ -376,7 +377,7 @@ def test_control_store_s3_uses_control_credentials_and_default_prefix(monkeypatc
 # ------------------------------------------------------------------ CLI
 
 def _cli(argv, store, monkeypatch):
-    monkeypatch.setattr(control, "build_store", lambda: store)
+    monkeypatch.setattr(replicate, "build_store", lambda: store)
     out = io.StringIO()
     return control.main(argv, out=out), out.getvalue()
 

@@ -11,6 +11,7 @@ import os
 import pytest
 
 from nba_trading import control, main
+from nba_trading.replication import store as replicate
 from nba_trading.tests.fakes import use_kill_switch, use_settings
 from nba_trading.tests.test_main import FakeClient, FakeScheduler, env  # noqa: F401  (fixtures)
 from trader.ledger.control import ACK_KEY, ControlPoller, KEY, read_pause, request_pause
@@ -94,7 +95,7 @@ def test_not_paused_still_trades(env, monkeypatch):  # noqa: F811
 
 def test_start_control_poller_is_noop_without_a_store(monkeypatch):
     monkeypatch.setattr(main, "CONTROL_POLLER", None)
-    monkeypatch.setattr(control, "build_store", lambda: None)
+    monkeypatch.setattr(replicate, "build_store", lambda: None)
     main._start_control_poller()
     assert main.CONTROL_POLLER is None and _poller_threads() == []
 
@@ -106,7 +107,7 @@ def test_start_control_poller_failure_is_an_error_event_not_a_crash(monkeypatch)
 
     def boom():
         raise RuntimeError("bad credentials")
-    monkeypatch.setattr(control, "build_store", boom)
+    monkeypatch.setattr(replicate, "build_store", boom)
     main._start_control_poller()                             # must not raise
     assert main.CONTROL_POLLER is None
     ev = led.conn.execute("SELECT level, kind FROM events").fetchall()
@@ -117,7 +118,7 @@ def test_start_and_stop_control_poller_with_a_store(monkeypatch):
     s = FakeStore()
     request_pause(s, by="dash")
     monkeypatch.setattr(main, "CONTROL_POLLER", None)
-    monkeypatch.setattr(control, "build_store", lambda: s)
+    monkeypatch.setattr(replicate, "build_store", lambda: s)
     use_settings(monkeypatch, CONTROL_POLL_SECONDS=3600)
     main._start_control_poller()
     assert isinstance(main.CONTROL_POLLER, ControlPoller) and len(_poller_threads()) == 1
@@ -158,7 +159,7 @@ def test_frontend_credential_cannot_resume_the_bot_end_to_end():
 
 
 def _cli(argv, store, monkeypatch):
-    monkeypatch.setattr(control, "build_store", lambda: store)
+    monkeypatch.setattr(replicate, "build_store", lambda: store)
     out = io.StringIO()
     rc = control.main(argv, out=out)
     return rc, out.getvalue()
@@ -207,7 +208,7 @@ def test_cli_pause_with_unbuildable_store_still_pauses_locally(tmp_path, monkeyp
 
     def boom():
         raise RuntimeError("no creds")
-    monkeypatch.setattr(control, "build_store", boom)
+    monkeypatch.setattr(replicate, "build_store", boom)
     out = io.StringIO()
     assert control.main(["pause"], out=out) == 1 and f.exists()
 
@@ -219,11 +220,11 @@ def test_cli_resume_with_unbuildable_store_touches_nothing(tmp_path, monkeypatch
 
     def boom():
         raise RuntimeError("no creds")
-    monkeypatch.setattr(control, "build_store", boom)
+    monkeypatch.setattr(replicate, "build_store", boom)
     assert control.main(["resume"], out=io.StringIO()) == 2 and f.exists()
 
 
 def test_build_store_is_none_when_unconfigured(monkeypatch):
     monkeypatch.delenv("REPLICATION_BUCKET", raising=False)
     monkeypatch.delenv("REPLICATION_LOCAL_DIR", raising=False)
-    assert control.build_store() is None
+    assert replicate.build_store() is None
