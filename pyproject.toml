@@ -7,8 +7,6 @@ requires-python = ">=3.13"
 
 [tool.pytest.ini_options]
 # src/ is on the import path through configuration only: no sys.path edits in code (rule E1).
-# "." keeps the old top-level packages importable until the migration removes them.
-pythonpath = ["src", "."]
-# The old packages are listed until they are deleted; a missing path is ignored.
-testpaths = ["src", "tests", "scripts/gates", "kalshi", "nba_trading", "misprice_discovery"]
+pythonpath = ["src"]
+testpaths = ["src", "tests", "scripts/gates"]
 addopts = "-p no:cacheprovider"

@@ -1,7 +1,8 @@
 # Repository structure and rules
 
-*Status: agreed 2026-12-01. Target layout; the migration has not started. Until it finishes,
-[`architecture.md`](architecture.md) describes the code as it is today.*
+*Status: agreed 2026-12-01. Phase 1 (structure) was done on 2026-12-02 on the `restructure`
+branch: the code is in this layout and passes every rule. Phase 2 (behavior) has not started. See
+[`migration-log.md`](migration-log.md).*
 
 This repo is built so that code written by an AI agent can be trusted without line-by-line
 review. The main tool is structure: each package has one job, the packages it may depend on are
@@ -255,7 +256,7 @@ Steps:
 | `kalshi/client.py` | `kalshi/`, split into read and trade |
 | `kalshi/config.py` | credentials read by `engine` (D1) and passed to the client; `dotenv` moves with it |
 | `kalshi/preflight.py` | `engine/` |
-| `nba_trading/strategy.py` | favorite logic to `strategies/favorite_band`; implied ask to `core`; sizing and caps to `engine/` |
+| `nba_trading/strategy.py` | favorite logic and the implied ask to `strategies/favorite_band` (the implied ask reads Kalshi's orderbook JSON, so it is not `core` material until phase 2 gives orderbooks a `core` type); sizing and caps to `engine/` |
 | `nba_trading/main.py` | `engine/`, split into cycle, orders, settlement, runner |
 | `nba_trading/nba_scheduler.py` | `engine/`; the unused scoreboard functions are deleted in their own commit |
 | `nba_trading/ledger.py` | `ledger/`; fee and PnL functions to `core` |

@@ -22,12 +22,7 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      # kalshi/config.py raises at import if these are missing. Dummy values only;
-      # no test talks to Kalshi.
-      API_KEY_ID: ci-dummy
-      PRIVATE_KEY_PATH: /tmp/ci-dummy.pem
-      KALSHI_ENV: demo
+    # No Kalshi credentials, not even dummies: nothing reads settings at import time (rule D2).
     steps:
       - uses: actions/checkout@v4
         with:
@@ -53,6 +48,8 @@ jobs:
   frontend-deps:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      PYTHONPATH: src
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -70,16 +67,17 @@ jobs:
           DASHBOARD_PASSWORD: ci-dummy
         run: |
           env | grep -E '^(API_KEY_ID|PRIVATE_KEY_PATH)=' && { echo "credentials leaked into the job"; exit 1; } || true
-          python -c "import nba_trading.dashboard.data, nba_trading.dashboard.freshness, nba_trading.dashboard.auth, nba_trading.dashboard.remote, nba_trading.control, nba_trading.replication.subscriber; print('frontend imports ok')"
+          python -c "import trader.dashboard.data, trader.dashboard.freshness, trader.dashboard.auth, trader.dashboard.remote, trader.ledger.control, trader.ledger.replication.subscriber; print('frontend imports ok')"
           python - <<'PY'
           import sys
-          import nba_trading.dashboard.remote, nba_trading.control, nba_trading.replication.subscriber  # noqa: F401
-          bad = [m for m in sys.modules if m.split('.')[0] in ('kalshi', 'apscheduler', 'agent_trader') or m == 'nba_trading.main']
+          import trader.dashboard.remote, trader.ledger.control, trader.ledger.replication.subscriber  # noqa: F401
+          trading = ('trader.kalshi', 'trader.engine', 'trader.strategies', 'trader.discovery', 'trader.ledger.write')
+          bad = [m for m in sys.modules if m.split('.')[0] in ('apscheduler', 'agent_trader') or m.startswith(trading)]
           assert not bad, f"trading code imported by the frontend: {bad}"
           print('no trading modules loaded')
           PY
       - name: Frontend logic tests (pure functions; no trading dependencies)
-        run: python -m pytest -q nba_trading/tests/test_freshness.py
+        run: python -m pytest -q src/trader/dashboard/tests/test_freshness.py
 
   # The backend image installs requirements-backend.txt alone. Prove the bot and replicator import and start
   # their pure paths with ONLY those packages, so a missing runtime dependency fails here and not on the server.
@@ -87,9 +85,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
-      API_KEY_ID: ci-dummy
-      PRIVATE_KEY_PATH: /tmp/ci-dummy.pem
-      KALSHI_ENV: demo
+      PYTHONPATH: src
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -103,7 +99,7 @@ jobs:
           pip install -r requirements-backend.txt
       - name: Bot, replicator, control CLI and restore import (this step can fail)
         run: |
-          python -c "import nba_trading.main, nba_trading.replication.publisher, nba_trading.replication.restore, nba_trading.control; print('backend imports ok')"
+          python -c "import trader.engine.runner, trader.engine.publish, trader.engine.restore, trader.engine.admin; print('backend imports ok')"
           python -c "import sys; assert 'streamlit' not in sys.modules; import importlib.util as u; assert not u.find_spec('streamlit')"
 
   docker-build:
@@ -128,8 +124,7 @@ jobs:
       - name: Backend imports resolve, and the dashboard is NOT in the backend image
         run: |
           docker run --rm --entrypoint python \
-            -e API_KEY_ID=ci -e PRIVATE_KEY_PATH=/tmp/x.pem \
-            kalshi-trader:ci -c "import nba_trading.main, nba_trading.replication.publisher, nba_trading.control; print('ok')"
+            kalshi-trader:ci -c "import trader.engine.runner, trader.engine.publish, trader.engine.admin; print('ok')"
           ! docker run --rm --entrypoint python kalshi-trader:ci -c "import streamlit" 2>/dev/null
       - name: Build the frontend image (smoke test, not pushed)
         uses: docker/build-push-action@v6
@@ -145,7 +140,7 @@ jobs:
             '! ls /app/.env /app/*.pem /app/data/* 2>/dev/null | grep -q .'
           docker run --rm --entrypoint python \
             -e DASHBOARD_MODE=remote -e DASHBOARD_PASSWORD=ci \
-            kalshi-frontend:ci -c "import nba_trading.dashboard.freshness, nba_trading.dashboard.auth, nba_trading.dashboard.remote, nba_trading.dashboard.data; print('ok')"
+            kalshi-frontend:ci -c "import trader.dashboard.freshness, trader.dashboard.auth, trader.dashboard.remote, trader.dashboard.data; print('ok')"
       - name: Compose file validates
         env:
           REPLICATION_BUCKET: ci

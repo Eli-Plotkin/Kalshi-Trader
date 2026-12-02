@@ -5,11 +5,11 @@
 # Use the repo's venv when there is one (locally); plain python otherwise (CI).
 BIN := $(if $(wildcard venv/bin/python),venv/bin/,)
 PY := $(BIN)python
-export PYTHONPATH := src:.
+export PYTHONPATH := src
 
-# Fake credentials: the old kalshi/config.py raises at import without them. Real ones never reach
-# the tests. Becomes unnecessary once settings follow rules D1 and D2.
-TEST_ENV := API_KEY_ID=gate-dummy PRIVATE_KEY_PATH=/nonexistent/gate.pem KALSHI_ENV=demo
+# The tests run with no Kalshi credentials at all: nothing reads settings at import (rule D2), and
+# removing them here means a test that needs real ones fails instead of quietly using them.
+TEST_ENV := env -u API_KEY_ID -u PRIVATE_KEY_PATH -u KALSHI_ENV
 
 # Full gate.
 check: imports test commits

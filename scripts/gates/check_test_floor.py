@@ -9,7 +9,7 @@ from __future__ import annotations
 import sys
 import xml.etree.ElementTree as ET
 
-FLOOR = 1091         # passing tests on 2026-12-02: 996 app tests + 95 gate self-tests
+FLOOR = 1176         # passing tests on 2026-12-02 after phase 1 of the restructure
 
 
 def passed(junit_path: str) -> int:
