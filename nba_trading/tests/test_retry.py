@@ -104,6 +104,17 @@ def test_other_read_failures_are_retryable_too(env, reason, breaker):  # noqa: F
     assert len(env["scheduler"].jobs) == 1
 
 
+def test_missing_orderbooks_log_the_no_orderbook_warning(env, caplog):  # noqa: F811
+    class C(FakeClient):
+        def get_orderbook(self, t): return None
+    with caplog.at_level("WARNING"):
+        _run(env, C())
+    hits = [r for r in caplog.records if r.getMessage().endswith("Cannot identify favorite.")]
+    assert len(hits) == 1
+    assert hits[0].levelname == "WARNING" and hits[0].name == "root"
+    assert hits[0].getMessage().startswith("No orderbook data for ")
+
+
 def test_failed_position_check_is_retried_not_traded(env):  # noqa: F811
     client = FakeClient(positions=RuntimeError("api down"))
     _run(env, client)

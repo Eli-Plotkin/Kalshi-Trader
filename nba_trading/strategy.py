@@ -3,7 +3,6 @@
 Pure functions only — no IO, no state. Trading decisions live here; the
 plumbing that calls them lives in main.py.
 """
-import logging
 import math
 
 
@@ -33,7 +32,6 @@ def identify_favorite(home_tri, away_tri, home_book, away_book):
     away_ask = get_implied_ask(away_book)
 
     if home_ask is None and away_ask is None:
-        logging.warning(f"No orderbook data for {away_tri} @ {home_tri}. Cannot identify favorite.")
         return None
 
     if away_ask is not None and (home_ask is None or away_ask > home_ask):

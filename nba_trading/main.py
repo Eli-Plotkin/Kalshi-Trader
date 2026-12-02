@@ -725,6 +725,7 @@ def _pre_game_body(client, portfolio, high_water, scheduler, game, dry_run, atte
 
     favorite_tri = strategy.identify_favorite(home_tri, away_tri, home_book, away_book)
     if not favorite_tri:
+        logging.warning(f"No orderbook data for {away_tri} @ {home_tri}. Cannot identify favorite.")
         return skip("no_orderbook_data")
 
     favorite_ticker = ticker_map[favorite_tri]
