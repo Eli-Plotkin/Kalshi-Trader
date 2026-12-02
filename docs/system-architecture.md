@@ -14,7 +14,7 @@ If something here disagrees with the code, the code wins; please fix this file.
 | Tag | Meaning |
 |---|---|
 | **[V]** | Verified by reading the code. |
-| **[V/T]** | Verified in code and covered by a unit test in `nba_trading/tests/` or `kalshi/tests/`. |
+| **[V/T]** | Verified in code and covered by a unit test in `nba_trading/tests/`, `kalshi/tests/` or `src/trader/*/tests/`. |
 | **[D]** | Designed but never built or run: Dockerfile, `docker-compose.yml`, `deploy/litestream.yml`, `deploy/entrypoint-bot.sh`, `.github/workflows/ci.yml`. (`.github/` is untracked in git, so CI has never executed on GitHub.) |
 | **[A]** | Assumed: depends on external behavior (Kalshi, Litestream, Docker, object storage) that this repo does not test. |
 
@@ -97,7 +97,7 @@ flowchart TB
     ALERT["alerts.py<br/>daemon threads, 5s timeout"]
     NBS["nba_scheduler.py<br/>games_from_kalshi_markets"]
   end
-  KC["kalshi/client.py KalshiClient<br/>signing, retries on GET, error mapping"]
+  KC["trader.kalshi KalshiClient<br/>signing, retries on GET, error mapping"]
   CFG["strategy_config.py + nba_trading/config.py<br/>(env-driven)"]
   DASHP["dashboard/app.py (Streamlit)<br/>dashboard/data.py (pure pandas)"]
   PF["kalshi/preflight.py<br/>(manual, read-only checks)"]
@@ -160,7 +160,7 @@ Scheduler jobs (all APScheduler 3.11.2, UTC, default in-memory store and thread 
 | `schedule-retry` | DateTrigger now + 10 min after a failed fetch | 600 s | No; the next rollover/restart rebuilds |
 | (main thread) | sleeps to 00:05 UTC, then `setup_daily_schedule` | n/a | n/a |
 
-### 2.2 Kalshi client (`kalshi/client.py`, `kalshi/preflight.py`)
+### 2.2 Kalshi client (`src/trader/kalshi/`, `kalshi/preflight.py`)
 
 | Item | Behavior |
 |---|---|

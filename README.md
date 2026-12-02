@@ -14,7 +14,8 @@ are the current code.
 
 | Package | What it is | Entry point |
 | --- | --- | --- |
-| `kalshi/` | Signed-request HTTP client, shared credentials, and a read-only `preflight` check. No trading logic. | imported by packages; `python -m kalshi.preflight` |
+| `src/trader/kalshi/` | Signed-request HTTP client: shared session and signing (`session`), JSON conversions (`convert`), read-only endpoints (`read`, `KalshiReader`) and order placement (`trade`, `KalshiClient`). Credentials arrive as arguments. | imported by packages |
+| `kalshi/` | Shared credentials (`config`) and a read-only `preflight` check, until they move to the engine. No trading logic. | `python -m kalshi.preflight` |
 | `nba_trading/` | NBA favorite-price-band bot, being prepared for live trading. The only package with real order placement; dry run by default, never yet run live. SQLite ledger, read-only dashboard, order reconciliation. See [`docs/architecture.md`](docs/architecture.md). | `python -m nba_trading.main [--live]` |
 | `misprice_discovery/` | Sports research: dataset builders, in-game price data, and validation tools (walk-forward, null models, friction). | module-specific scripts |
 | `archive/` | Retired experiments (LLM trader, non-sports research, sportsbook-odds scanner), untested, kept for reuse. See [`archive/README.md`](archive/README.md). | none |

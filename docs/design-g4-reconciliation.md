@@ -40,7 +40,7 @@ bot does not know about are invisible to `Portfolio.reconcile` and make equity l
 
 Resolution outcomes `placed`/`adopted` carry `order_id`, `filled`, `avg_fill_cents`, `status`.
 
-## 4. Kalshi client contract (`kalshi/client.py`)
+## 4. Kalshi client contract (`src/trader/kalshi/`)
 
 All new methods **raise** on network/HTTP errors (the caller must be able to tell "Kalshi says no"
 from "could not ask"). `None` / empty means a *confirmed* not-found. All money is **integer cents**;

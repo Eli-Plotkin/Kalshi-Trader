@@ -150,7 +150,7 @@ decisions), see [`sportsbook_sourced/CLAUDE.md`](../sportsbook_sourced/CLAUDE.md
 Built up to the point of being ready to try with real money, but **it has never
 placed a real order**: it runs as a dry run (the default), and the one real-order
 attempt was rejected by Kalshi's location verification. It is the only package
-that calls `kalshi.client.place_limit_order`. The detailed, code-verified picture
+that calls `place_limit_order` (`trader.kalshi.trade`). The detailed, code-verified picture
 (components, data stores, write policies, failure modes, ranked gaps) is in
 [`system-architecture.md`](system-architecture.md); the order-reconciliation design
 is in [`design-g4-reconciliation.md`](design-g4-reconciliation.md); running it on a
