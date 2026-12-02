@@ -2,7 +2,7 @@
 
 import json
 
-from nba_trading import alerts
+from trader.engine import alerts
 from nba_trading.replication import publisher as pubmod
 from trader.ledger.replication import snapshot as snap
 from trader.ledger.replication.store import LocalDirStore

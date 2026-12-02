@@ -3,7 +3,7 @@
     python -m nba_trading.replication.publisher [--db PATH] [--once] [--healthcheck]
 
 Reads the REPLICATION_* settings and runs trader.ledger.replication.publisher with the bot's alerts
-(nba_trading.alerts) and liveness beacon (nba_trading.liveness) as its callbacks.
+(trader.engine.alerts) and liveness beacon (trader.engine.liveness) as its callbacks.
 """
 
 from __future__ import annotations
@@ -12,7 +12,8 @@ import argparse
 import logging
 import os
 
-from nba_trading import alerts, config
+from nba_trading import config
+from trader.engine import alerts
 from trader.ledger.replication.publisher import (
     DEFAULT_ALERT_AFTER_SECONDS, DEFAULT_HEARTBEAT_SECONDS, DEFAULT_TICK_SECONDS, logger, publish_once,
     run_forever, status_healthy)
@@ -22,8 +23,8 @@ from trader.ledger.replication.snapshot import DEFAULT_KEEP
 # --- CLI -----------------------------------------------------------------------------------------
 
 def read_beacon(db_path):
-    """The bot's liveness beacon next to the ledger (nba_trading/liveness.py), or None."""
-    from nba_trading import liveness
+    """The bot's liveness beacon next to the ledger (trader/engine/liveness.py), or None."""
+    from trader.engine import liveness
     return liveness.read(liveness.alive_path(db_path))
 
 

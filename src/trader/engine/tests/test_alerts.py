@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from nba_trading import alerts
+from trader.engine import alerts
 
 # The settings object the tests hand to alerts (the env fixture installs it and restores the old one).
 settings = types.SimpleNamespace()

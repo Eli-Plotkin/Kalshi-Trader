@@ -17,5 +17,5 @@ def _no_real_sleeps(monkeypatch):
 def _isolate_liveness_beacon(monkeypatch, tmp_path):
     """Tests that start the run loop would otherwise write bot_alive.json next to the REAL ledger in
     data/. Point the beacon at the test's own tmp dir (consistently for the writer and the publisher)."""
-    from nba_trading import liveness
+    from trader.engine import liveness
     monkeypatch.setattr(liveness, "alive_path", lambda ledger_path: str(tmp_path / "bot_alive.json"))

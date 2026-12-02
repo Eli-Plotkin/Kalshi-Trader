@@ -49,7 +49,7 @@ KILL_SWITCH_FILE = os.getenv("KILL_SWITCH_FILE", os.path.join(_REPO_ROOT, "STOP_
 # SQLite ledger of decisions / orders / fills / settlements (read by the dashboard).
 LEDGER_FILE = os.getenv("LEDGER_FILE", "data/nba_ledger.sqlite")
 
-# --- Alerting / dead-man's switch (see nba_trading/alerts.py). Empty = disabled. ---
+# --- Alerting / dead-man's switch (see src/trader/engine/alerts.py). Empty = disabled. ---
 ALERT_NTFY_URL = os.getenv("ALERT_NTFY_URL", "")          # e.g. https://ntfy.sh/<secret-topic>
 ALERT_WEBHOOK_URL = os.getenv("ALERT_WEBHOOK_URL", "")    # generic JSON webhook
 ALERT_MIN_LEVEL = os.getenv("ALERT_MIN_LEVEL", "ERROR")  # INFO|WARNING|ERROR|CRITICAL

@@ -1,11 +1,11 @@
 """Pre-flight checks for going live. Run before the first real order.
 
 Read-only checks (safe on prod or demo):
-  python -m kalshi.preflight
+  python -m trader.engine.preflight
 
 Order-path check (places ONE 1-contract bid at 1c, far from the market, then
 cancels it). Refuses to run unless KALSHI_ENV=demo:
-  KALSHI_ENV=demo python -m kalshi.preflight --place-test-order
+  KALSHI_ENV=demo python -m trader.engine.preflight --place-test-order
 
 It verifies the things the bot depends on but the unit tests can only fake:
 auth signing, balance units, orderbook shape and sort order, position field

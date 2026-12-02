@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from nba_trading import config, main
-from nba_trading.portfolio import HighWaterMark, Portfolio
+from trader.engine.portfolio import HighWaterMark, Portfolio
 from nba_trading.tests.fakes import KalshiReadsMixin, order_dict
 
 

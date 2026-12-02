@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from nba_trading import nba_scheduler as ns
+from trader.engine import nba_scheduler as ns
 
 NOW = datetime(2026, 10, 28, 12, 0, tzinfo=timezone.utc)
 

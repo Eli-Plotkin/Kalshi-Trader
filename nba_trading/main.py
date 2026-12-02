@@ -34,10 +34,10 @@ from trader.ledger.lock import InstanceLock, InstanceLockError
 from trader.engine import sizing
 from trader.ledger.write import Ledger
 from trader.strategies.favorite_band import strategy
-from nba_trading import config, nba_scheduler
-from nba_trading import alerts
+from nba_trading import config
+from trader.engine import alerts, nba_scheduler
 from nba_trading import control
-from nba_trading.portfolio import HighWaterMark, Portfolio
+from trader.engine.portfolio import HighWaterMark, Portfolio
 
 # Alerts read their URLs and thresholds from the settings they are given (at each call, so tests
 # that patch config still work). Step 6 of the migration moves this into startup.
@@ -172,12 +172,12 @@ def _stop_control_poller():
 
 
 def liveness_job():
-    """Refresh the bot-alive beacon file next to the ledger (see nba_trading/liveness.py).
+    """Refresh the bot-alive beacon file next to the ledger (see trader/engine/liveness.py).
 
     It is a file, not a ledger row: a row would count as a data change and make the replicator upload
     a full snapshot every minute. Errors are logged, never raised."""
     try:
-        from nba_trading import liveness
+        from trader.engine import liveness
         liveness.touch(liveness.alive_path(config.LEDGER_FILE))
     except Exception:
         logging.exception("liveness write failed")

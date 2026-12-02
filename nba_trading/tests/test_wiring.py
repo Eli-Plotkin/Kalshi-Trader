@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from nba_trading import alerts, config, main
+from nba_trading import config, main
+from trader.engine import alerts
 from trader.ledger.write import Ledger
 from nba_trading.tests.fakes import KalshiReadsMixin
 
@@ -163,7 +164,7 @@ def test_malformed_cooldown_env_does_not_crash_config(monkeypatch):
 
 # --- health-job equity must not double count settled positions (architecture gap G1) ---
 
-from nba_trading.portfolio import HighWaterMark, Portfolio
+from trader.engine.portfolio import HighWaterMark, Portfolio
 
 
 class _Kalshi(KalshiReadsMixin):

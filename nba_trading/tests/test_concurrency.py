@@ -10,7 +10,7 @@ import pytest
 
 from nba_trading import config, main
 from trader.ledger.write import Ledger
-from nba_trading.portfolio import HighWaterMark, Portfolio
+from trader.engine.portfolio import HighWaterMark, Portfolio
 from nba_trading.tests.fakes import KalshiReadsMixin
 from nba_trading.tests.test_main import FakeScheduler, _book
 

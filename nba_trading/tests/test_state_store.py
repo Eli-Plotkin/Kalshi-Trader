@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from nba_trading import config, main
-from nba_trading.portfolio import HighWaterMark, Portfolio
+from trader.engine.portfolio import HighWaterMark, Portfolio
 from nba_trading.tests.test_main import FakeScheduler
 from trader.ledger.lock import InstanceLock
 from trader.ledger.write import Ledger

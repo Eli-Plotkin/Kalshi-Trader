@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from kalshi.preflight import main, run_preflight
+from trader.engine.preflight import main, run_preflight
 
 
 class Fake:

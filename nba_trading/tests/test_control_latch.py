@@ -279,7 +279,7 @@ def test_run_loop_reads_control_before_scheduling_games(monkeypatch):
 
     main._run_loop(C(), Port(), HW(), dry_run=False)
     assert order == ["first_read", "schedule"]
-    from nba_trading import liveness
+    from trader.engine import liveness
     assert liveness.read(liveness.alive_path(config.LEDGER_FILE)) is not None   # beacon written at startup
 
 
@@ -440,7 +440,7 @@ def test_pause_works_with_no_store_and_status_reports_latch_remote_and_ack(monke
 
 
 def test_liveness_job_writes_the_beacon_file_not_a_ledger_row(monkeypatch, tmp_path):
-    from nba_trading import liveness
+    from trader.engine import liveness
     led = Ledger(":memory:")
     monkeypatch.setattr(main, "LEDGER", led)
     monkeypatch.setattr(config, "LEDGER_FILE", str(tmp_path / "nba_ledger.sqlite"))

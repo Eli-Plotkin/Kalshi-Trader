@@ -882,7 +882,7 @@ def test_remote_app_touches_no_trading_module_even_after_login_and_pause(env, mo
     """Block every trading module at import time, then use the whole remote app: log in, render, request a
     pause. If anything in the dashboard path imported or called into them, the run would raise ImportError."""
     for name in ("kalshi", "trader.kalshi", "trader.kalshi.session", "trader.kalshi.convert",
-                 "trader.kalshi.read", "trader.kalshi.trade", "kalshi.preflight", "agent_trader", "apscheduler",
+                 "trader.kalshi.read", "trader.kalshi.trade", "trader.engine.preflight", "agent_trader", "apscheduler",
                  "apscheduler.schedulers.background", "nba_trading.main", "nba_trading.executor"):
         monkeypatch.setitem(sys.modules, name, None)               # None => `import name` raises ImportError
     _sync(env)
