@@ -19,10 +19,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Optional
 
-from nba_trading.replication.snapshot import (
+from trader.ledger.replication.snapshot import (
     MANIFEST_KEY, MANIFEST_VERSION, ManifestError, SnapshotError, Manifest, inspect_db, iso,
     parse_iso, sha256_file, to_utc, utcnow)
-from nba_trading.replication.store import MAX_MANIFEST_BYTES, ObjectTooLarge, Store
+from trader.ledger.replication.store import MAX_MANIFEST_BYTES, ObjectTooLarge, Store
 
 logger = logging.getLogger(__name__)
 
@@ -39,7 +39,7 @@ SKEW_BEHIND_SECONDS = -10      # below this: backend clock is AHEAD of the front
 
 # The newest ledger schema this code understands.
 try:
-    from nba_trading.ledger import SCHEMA_VERSION as SUPPORTED_USER_VERSION
+    from trader.ledger.schema import SCHEMA_VERSION as SUPPORTED_USER_VERSION
 except Exception:                                  # pragma: no cover - ledger import never needs creds
     SUPPORTED_USER_VERSION = 1
 

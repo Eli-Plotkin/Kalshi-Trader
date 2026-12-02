@@ -6,39 +6,16 @@ opened read-only; the dashboard can never write to it or place an order.
 from __future__ import annotations
 
 import math
-import sqlite3
 from datetime import datetime, timezone
 
 import pandas as pd
 
+from trader.ledger.read import read_table
+
 TABLES = ("decisions", "orders", "settlements", "snapshots", "events", "paper_trades")
 
 
-def connect_ro(path):
-    """Open the ledger read-only (SQLite URI mode=ro).
-
-    The synced copy comes from a bucket, so it is untrusted input: `trusted_schema=OFF` stops a
-    crafted schema (views, triggers, generated columns, CHECK/DEFAULT expressions) from calling
-    application-defined or unsafe SQL functions while we read, and extension loading is disabled.
-    """
-    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-    try:
-        conn.execute("PRAGMA trusted_schema=OFF")
-        if hasattr(conn, "enable_load_extension"):
-            conn.enable_load_extension(False)
-    except Exception:
-        conn.close()
-        raise
-    return conn
-
-
 PAPER_COLUMNS = ["decision_id", "ts", "ticker", "entry_cents", "result", "fee_cents", "pnl_cents"]
-
-
-def read_table(conn, table):
-    """Every row of a ledger table: (column names, rows as tuples)."""
-    cur = conn.execute(f"SELECT * FROM {table}")
-    return [d[0] for d in cur.description], cur.fetchall()
 
 
 def _read_table(conn, table):

@@ -8,12 +8,12 @@ The replication / control modules are written separately and are imported LAZILY
 functions below (never at import time), so this module imports cleanly without them and without
 boto3. Names used from them:
     nba_trading.replication.store.store_from_env()
-    nba_trading.replication.subscriber.start_background(store, dest_dir, interval)
-    nba_trading.replication.subscriber.read_state(dest_dir)
+    trader.ledger.replication.subscriber.start_background(store, dest_dir, interval)
+    trader.ledger.replication.subscriber.read_state(dest_dir)
     nba_trading.replication.store.control_store_from_env()   # the CONTROL bucket (falls back to REPLICATION_*)
-    nba_trading.control.request_pause(store, by=..., reason=...)
-    nba_trading.control.read_pause(store)
-    nba_trading.control.read_ack(store)               # the bot's acknowledgement (dict or None)
+    trader.ledger.control.request_pause(store, by=..., reason=...)
+    trader.ledger.control.read_pause(store)
+    trader.ledger.control.read_ack(store)             # the bot's acknowledgement (dict or None)
 The DATA store (replication) is only ever READ here; the pause goes through the separate CONTROL
 store, so the frontend's key for the data bucket can be read-only (docs/design-replication.md 11.1).
 NOT used, on purpose: control.clear_pause (resume is admin-only, on the backend server).
@@ -82,7 +82,7 @@ def _store():
 @st.cache_resource(show_spinner=False)
 def _start_subscriber(dest_dir: str, interval: int) -> bool:
     """Start the sync thread once per process (per dir/interval). Raising means not cached."""
-    from nba_trading.replication.subscriber import start_background
+    from trader.ledger.replication.subscriber import start_background
     os.makedirs(dest_dir, exist_ok=True)
     start_background(_store(), dest_dir, interval)
     return True
@@ -104,7 +104,7 @@ def ensure_sync_started():
 def load_sync_state():
     """The subscriber's last recorded state (see subscriber.read_state), or None."""
     try:
-        from nba_trading.replication.subscriber import read_state
+        from trader.ledger.replication.subscriber import read_state
         return read_state(data_dir())
     except Exception:  # noqa: BLE001 - treated as "no state yet"
         return None
@@ -132,7 +132,7 @@ def plain(value, limit=MAX_REASON_CHARS) -> str:
 def current_pause():
     """(pause_dict_or_None, error_or_None) for the remote pause flag in the CONTROL bucket."""
     try:
-        from nba_trading import control
+        from trader.ledger import control
         return control.read_pause(_control_store()), None
     except Exception as exc:  # noqa: BLE001
         return None, plain(f"{type(exc).__name__}: {exc}", 200)
@@ -141,7 +141,7 @@ def current_pause():
 def current_ack():
     """(ack_dict_or_None, error_or_None): the bot's acknowledgement of a pause (control/ack.json)."""
     try:
-        from nba_trading import control
+        from trader.ledger import control
         ack = control.read_ack(_control_store())
         if ack is not None and not isinstance(ack, dict):
             return None, "acknowledgement file is malformed"
@@ -228,7 +228,7 @@ def pause_status(pause, pause_error, ack, ack_error, now=None) -> dict:
 def request_pause(reason: str = ""):
     """Ask the backend to stop placing new orders. Returns (ok, message)."""
     try:
-        from nba_trading import control
+        from trader.ledger import control
         control.request_pause(_control_store(), by=PAUSE_BY, reason=(reason or "").strip()[:MAX_REASON_CHARS])
     except Exception as exc:  # noqa: BLE001
         return False, plain(f"Could not request the pause: {type(exc).__name__}: {exc}", 300)

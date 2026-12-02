@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from nba_trading import alerts, config, main
-from nba_trading.ledger import Ledger
+from trader.ledger.write import Ledger
 from nba_trading.tests.fakes import KalshiReadsMixin
 
 

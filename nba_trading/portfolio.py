@@ -16,7 +16,7 @@ import logging
 import threading
 import time
 
-from nba_trading.ledger import Ledger
+from trader.ledger.write import Ledger
 
 
 def _locked(method):

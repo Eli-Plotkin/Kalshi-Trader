@@ -7,9 +7,9 @@ import threading
 
 import pytest
 
-from nba_trading.ledger import Ledger
-from nba_trading.replication import snapshot as snap
-from nba_trading.replication.store import LocalDirStore
+from trader.ledger.write import Ledger
+from trader.ledger.replication import snapshot as snap
+from trader.ledger.replication.store import LocalDirStore
 
 
 def make_ledger(tmp_path, name="ledger.sqlite"):

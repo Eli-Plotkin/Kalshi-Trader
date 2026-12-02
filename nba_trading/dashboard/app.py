@@ -26,7 +26,7 @@ import streamlit as st
 
 from nba_trading import config
 from nba_trading.dashboard import auth, data, freshness, remote
-from nba_trading.dashboard.data import connect_ro
+from trader.ledger.read import connect_ro
 
 st.set_page_config(page_title="NBA Bot", layout="wide")
 

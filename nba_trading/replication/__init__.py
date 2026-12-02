@@ -1,4 +1,6 @@
-"""Ledger replication: publisher (backend) -> object storage -> subscriber (frontend).
+"""Ledger replication, bot side: the command lines and the stores built from the environment.
 
-See docs/design-replication.md. Submodules: store, snapshot, publisher, subscriber.
+The replication itself (store, snapshot, publisher, subscriber, restore) is trader.ledger.replication;
+see docs/design-replication.md. Submodules here: store (store_from_env, control_store_from_env),
+publisher (CLI), restore (CLI).
 """

@@ -6,8 +6,9 @@ import sqlite3
 
 import pytest
 
-from nba_trading import ledger as ledger_mod
-from nba_trading.ledger import SCHEMA_VERSION, Ledger
+from trader.ledger import write as ledger_mod
+from trader.ledger.schema import SCHEMA_VERSION
+from trader.ledger.write import Ledger
 
 # The schema exactly as it was before the G4 change (orders/settlements without the
 # lifecycle columns, no kalshi_fills). Everything else is unchanged.

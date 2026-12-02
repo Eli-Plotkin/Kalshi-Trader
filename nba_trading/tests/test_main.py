@@ -151,7 +151,7 @@ def test_insufficient_funds_records_nothing(env):
 
 
 def test_duplicate_order_409_is_resolved_by_asking_kalshi_not_by_resending(env, caplog, monkeypatch):
-    from nba_trading.ledger import Ledger
+    from trader.ledger.write import Ledger
     monkeypatch.setattr(main, "LEDGER", Ledger(":memory:"))
     coid = "nba-2026-10-27-BOS-LAL-KXNBA-G1-BOS"
     client = FakeClient(order_result="DUPLICATE_ORDER")
@@ -288,7 +288,7 @@ def test_confirm_live_refuses_when_no_stdin(capsys):
 
 
 def test_location_attestation_failure_is_recorded_and_not_retried(env, caplog):
-    from nba_trading.ledger import Ledger
+    from trader.ledger.write import Ledger
     led = Ledger(":memory:")
     main.LEDGER = led
     try:
@@ -357,7 +357,7 @@ def test_already_fired_game_is_not_rescheduled(env, monkeypatch, tmp_path):
 
 
 def test_in_band_but_unfunded_is_recorded_with_ask_and_zero_size(env, monkeypatch):
-    from nba_trading.ledger import Ledger
+    from trader.ledger.write import Ledger
     led = Ledger(":memory:")
     monkeypatch.setattr(main, "LEDGER", led)
     client = FakeClient()

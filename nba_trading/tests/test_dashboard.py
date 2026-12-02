@@ -10,8 +10,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from nba_trading.dashboard import data
-from nba_trading.dashboard.data import connect_ro
-from nba_trading.ledger import Ledger
+from trader.ledger.read import connect_ro
+from trader.ledger.write import Ledger
 
 
 def _seed(path, wins=3, losses=1, hb_minutes_ago=5):

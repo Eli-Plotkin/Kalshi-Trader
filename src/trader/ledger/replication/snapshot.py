@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import NamedTuple, Optional
 
-from nba_trading.replication.store import MAX_CONTROL_BYTES, MAX_MANIFEST_BYTES, ObjectTooLarge
+from trader.ledger.replication.store import MAX_CONTROL_BYTES, MAX_MANIFEST_BYTES, ObjectTooLarge
 
 logger = logging.getLogger(__name__)
 
@@ -316,7 +316,7 @@ def expected_schema():
     fresh in-memory database built exactly as a new ``Ledger`` builds it (``SCHEMA``, then every
     migration step), so it can never drift from the ledger's schema. A snapshot written by an older
     schema may contain a subset of these tables/indexes/columns, never anything else."""
-    from nba_trading.ledger import MIGRATIONS, SCHEMA
+    from trader.ledger.schema import MIGRATIONS, SCHEMA
     conn = sqlite3.connect(":memory:")
     try:
         conn.executescript(SCHEMA)

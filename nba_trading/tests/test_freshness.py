@@ -130,14 +130,12 @@ def test_thresholds_agree_between_the_frontend_and_the_replication_package():
     of the thresholds. They must never drift apart: the banner colour and the subscriber's notion of
     'fresh' have to mean the same thing."""
     from nba_trading.dashboard import freshness
-    from nba_trading.replication import subscriber
+    from trader.ledger.replication import subscriber
     assert freshness.FRESH_MAX_SECONDS == subscriber.FRESH_SECONDS
     assert freshness.STALE_MAX_SECONDS == subscriber.STALE_SECONDS
     assert freshness.HEARTBEAT_SILENT_SECONDS == subscriber.BOT_SILENT_SECONDS
     if hasattr(subscriber, "BOT_ALIVE_SILENT_SECONDS"):
         assert freshness.BOT_ALIVE_SILENT_SECONDS == subscriber.BOT_ALIVE_SILENT_SECONDS == 180
-
-
 
 
 # ---------------------------------------------------------------- skew-proof age (F5)
@@ -305,7 +303,7 @@ def test_worst_case_age_with_the_shipped_defaults_stays_inside_green():
     import re
     from pathlib import Path
     from nba_trading.dashboard import freshness, remote
-    from nba_trading.replication import publisher
+    from trader.ledger.replication import publisher
 
     root = Path(__file__).resolve().parents[2]
     docker = re.search(r"DASHBOARD_SYNC_SECONDS=(\d+)", (root / "Dockerfile.frontend").read_text())

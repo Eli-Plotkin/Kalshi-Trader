@@ -10,11 +10,11 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
-from nba_trading.ledger import Ledger
-from nba_trading.replication import snapshot as snap
-from nba_trading.replication import subscriber as sub
-from nba_trading.replication.publisher import Publisher, publish_once
-from nba_trading.tests.test_replication_publisher import Clock, SpyStore, T0
+from trader.ledger.write import Ledger
+from trader.ledger.replication import snapshot as snap
+from trader.ledger.replication import subscriber as sub
+from trader.ledger.replication.publisher import Publisher, publish_once
+from trader.ledger.tests.test_replication_publisher import Clock, SpyStore, T0
 
 
 @pytest.fixture
@@ -413,7 +413,7 @@ def test_start_background_is_idempotent_per_dest(env):
 def test_no_credentialed_modules_are_imported(tmp_path):
     import subprocess
     import sys
-    code = ("import sys; import nba_trading.replication.subscriber as s; "
+    code = ("import sys; import trader.ledger.replication.subscriber as s; "
             "bad=[m for m in sys.modules if m.startswith(('kalshi', 'trader.kalshi'))"
             " or m in ('boto3','requests')]; "
             "print(bad)")

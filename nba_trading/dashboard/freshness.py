@@ -1,7 +1,7 @@
 """Pure freshness logic for the remote dashboard: replication state -> banner content.
 
 No Streamlit, no I/O, no imports from the replication package, so it is unit-tested at the
-boundaries. `state` is whatever `nba_trading.replication.subscriber.read_state` returns: a
+boundaries. `state` is whatever `trader.ledger.replication.subscriber.read_state` returns: a
 dataclass/object with attributes or a plain dict with the `sync_state.json` fields
     generated_at       BACKEND clock: when the publisher built the snapshot
     seq_advanced_at    FRONTEND clock: when this host last saw the manifest seq go up

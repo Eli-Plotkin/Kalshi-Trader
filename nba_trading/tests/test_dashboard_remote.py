@@ -62,12 +62,13 @@ def env(monkeypatch, tmp_path):
 
     fk = Fakes()
     import nba_trading
+    import trader.ledger
 
     store_mod = types.ModuleType("nba_trading.replication.store")
     store_mod.store_from_env = lambda: fk.store
     store_mod.control_store_from_env = lambda: fk.control_store
 
-    sub = types.ModuleType("nba_trading.replication.subscriber")
+    sub = types.ModuleType("trader.ledger.replication.subscriber")
     sub.start_background = lambda store, dest, interval=30: fk.started.append((store, dest, interval))
 
     def read_state(dest):
@@ -79,7 +80,7 @@ def env(monkeypatch, tmp_path):
     pkg.__path__ = []
     pkg.store, pkg.subscriber = store_mod, sub
 
-    control = types.ModuleType("nba_trading.control")
+    control = types.ModuleType("trader.ledger.control")
 
     def request_pause(store, by, reason=""):
         assert store is fk.control_store, "pause must go through the CONTROL store"
@@ -102,10 +103,10 @@ def env(monkeypatch, tmp_path):
     control.clear_pause = lambda store: fk.cleared.append(store)
 
     for name, mod in (("nba_trading.replication", pkg), ("nba_trading.replication.store", store_mod),
-                      ("nba_trading.replication.subscriber", sub), ("nba_trading.control", control)):
+                      ("trader.ledger.replication.subscriber", sub), ("trader.ledger.control", control)):
         monkeypatch.setitem(sys.modules, name, mod)
     monkeypatch.setattr(nba_trading, "replication", pkg, raising=False)
-    monkeypatch.setattr(nba_trading, "control", control, raising=False)
+    monkeypatch.setattr(trader.ledger, "control", control, raising=False)
     remote._store.clear()
     remote._control_store.clear()
     remote._start_subscriber.clear()
@@ -468,12 +469,12 @@ def test_remote_app_imports_and_runs_without_kalshi_credentials(tmp_path):
     assert out.returncode == 0 and "ISOLATION_OK" in out.stdout, out.stdout + out.stderr
 
 
-@pytest.mark.skipif(not (ROOT / "nba_trading/replication/subscriber.py").exists()
+@pytest.mark.skipif(not (ROOT / "src/trader/ledger/replication/subscriber.py").exists()
                     or not (ROOT / "nba_trading/control.py").exists(),
                     reason="replication/control modules not present yet")
 def test_real_replication_and_control_modules_import_without_trading_dependencies(tmp_path):
     script = ("import sys\n"
-              "import nba_trading.replication.subscriber, nba_trading.replication.store, nba_trading.control\n"
+              "import trader.ledger.replication.subscriber, nba_trading.replication.store, nba_trading.control\n"
               "bad = sorted(m for m in sys.modules if m.split('.')[0] in ('kalshi','agent_trader','apscheduler')"
               " or m.split('.')[:2] == ['trader','kalshi'] or m == 'nba_trading.main')\n"
               "assert not bad, bad\nprint('OK')\n")
@@ -919,17 +920,18 @@ def test_frontend_docs_state_the_real_thresholds_and_key_model():
 
 @pytest.mark.skipif(not all(hasattr(__import__(m, fromlist=["x"]), n)
                             for m, n in (("nba_trading.replication.store", "control_store_from_env"),
-                                         ("nba_trading.control", "read_ack"),
-                                         ("nba_trading.control", "write_ack"))),
+                                         ("trader.ledger.control", "read_ack"),
+                                         ("trader.ledger.control", "write_ack"))),
                     reason="control module without the control-store API")
 def test_end_to_end_with_the_real_modules_and_two_separate_buckets(tmp_path, monkeypatch):
     """Real publisher -> LocalDirStore data bucket -> real subscriber thread -> dashboard, and the pause
     through a SEPARATE control directory with the real control.read_pause / read_ack."""
     import time
-    from nba_trading import control
-    from nba_trading.ledger import Ledger
-    from nba_trading.replication.publisher import publish_once
-    from nba_trading.replication.store import LocalDirStore, control_store_from_env
+    from nba_trading.replication.store import control_store_from_env
+    from trader.ledger import control
+    from trader.ledger.replication.publisher import publish_once
+    from trader.ledger.replication.store import LocalDirStore
+    from trader.ledger.write import Ledger
 
     src = tmp_path / "src.sqlite"
     led = Ledger(str(src))

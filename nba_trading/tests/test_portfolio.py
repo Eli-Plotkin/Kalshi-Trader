@@ -7,7 +7,7 @@ import os
 
 import pytest
 
-from nba_trading.ledger import Ledger
+from trader.ledger.write import Ledger
 from nba_trading.portfolio import HighWaterMark, Portfolio
 
 
