@@ -202,11 +202,12 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     from trader.kalshi.trade import KalshiClient
-    from kalshi.config import API_KEY_ID, BASE_URL, KALSHI_ENV, PRIVATE_KEY_PATH
+    from trader.engine.settings import load_settings
 
-    print(f"Kalshi env: {KALSHI_ENV} ({BASE_URL})")
-    client = KalshiClient(BASE_URL, API_KEY_ID, PRIVATE_KEY_PATH)
-    results = run_preflight(client, KALSHI_ENV, args.place_test_order)
+    settings = load_settings()
+    print(f"Kalshi env: {settings.KALSHI_ENV} ({settings.BASE_URL})")
+    client = KalshiClient(settings.BASE_URL, settings.API_KEY_ID, settings.PRIVATE_KEY_PATH)
+    results = run_preflight(client, settings.KALSHI_ENV, args.place_test_order)
     for name, ok, detail in results:
         print(f"  [{'PASS' if ok else 'FAIL'}] {name}: {detail}")
     failed = [r for r in results if not r[1]]

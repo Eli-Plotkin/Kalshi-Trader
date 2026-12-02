@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from kalshi.preflight import run_preflight
+from kalshi.preflight import main, run_preflight
 
 
 class Fake:
@@ -168,3 +168,16 @@ def test_client_id_round_trip_mismatch_fails():
 def test_get_order_raising_fails_check():
     r = _by_name(run_preflight(Fake(order_by_id=RuntimeError("boom")), "prod"))
     assert not r["get order"]
+
+
+def test_main_builds_the_client_from_the_engine_settings(monkeypatch, capsys):
+    from trader.engine import settings as settings_mod
+    from trader.kalshi import trade
+    env = {"KALSHI_ENV": "demo", "API_KEY_ID": "kid", "PRIVATE_KEY_PATH": "/keys/k"}
+    real = settings_mod.load_settings
+    monkeypatch.setattr(settings_mod, "load_settings", lambda: real(env))
+    built = []
+    monkeypatch.setattr(trade, "KalshiClient", lambda *a: built.append(a) or Fake())
+    assert main([]) == 0
+    assert built == [(settings_mod.BASE_URLS["demo"], "kid", "/keys/k")]
+    assert "Kalshi env: demo" in capsys.readouterr().out
