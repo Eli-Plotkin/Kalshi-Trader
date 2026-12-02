@@ -1,6 +1,6 @@
 # The gates (docs/repo-structure.md). `make check` is the full gate: the pre-commit hook and CI
 # run exactly this. Protected file: agents cannot edit it.
-.PHONY: check imports rules test commits
+.PHONY: check imports rules test commits live
 
 # Use the repo's venv when there is one (locally); plain python otherwise (CI).
 BIN := $(if $(wildcard venv/bin/python),venv/bin/,)
@@ -30,3 +30,7 @@ test:
 # Migration commit labels and pure moves (H2, H3).
 commits:
 	$(PY) scripts/gates/check_commits.py
+
+# Checks against real outside services (needs the network; not part of `make check`).
+live:
+	$(TEST_ENV) $(PY) -m pytest -q -s -m live tests/live

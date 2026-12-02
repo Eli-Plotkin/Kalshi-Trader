@@ -9,4 +9,6 @@ requires-python = ">=3.13"
 # src/ is on the import path through configuration only: no sys.path edits in code (rule E1).
 pythonpath = ["src"]
 testpaths = ["src", "tests", "scripts/gates"]
-addopts = "-p no:cacheprovider"
+# Live tests call real outside services, so `make check` skips them; `make live` runs them.
+addopts = "-p no:cacheprovider -m 'not live'"
+markers = ["live: calls real outside services (Kalshi, NBA); run with `make live`, never in `make check`"]
