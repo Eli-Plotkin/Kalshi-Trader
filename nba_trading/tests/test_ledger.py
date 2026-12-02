@@ -11,32 +11,37 @@ from nba_trading.tests.test_main import FakeClient, _run, env  # noqa: F401  (fi
 
 
 @pytest.fixture()
-def ledger(tmp_path, monkeypatch):
+def led(tmp_path):
     led = Ledger(str(tmp_path / "l.sqlite"))
-    monkeypatch.setattr(main, "LEDGER", led)
     yield led
     led.close()
+
+
+@pytest.fixture()
+def ledger(led, monkeypatch):
+    monkeypatch.setattr(main, "LEDGER", led)
+    return led
 
 
 def _rows(led, table):
     return [dict(r) for r in led.conn.execute(f"SELECT * FROM {table}")]
 
 
-def test_unsettled_orders_excludes_settled_and_rejected(ledger):
-    d = ledger.record_decision(game_id="g", action="buy", reason="in_band", dry_run=False)
-    a = ledger.record_order(decision_id=d, ticker="T1", client_order_id="c1", order_id="o1",
-                            count=5, limit_price=92, outcome="placed")
-    ledger.record_order(decision_id=d, ticker="T2", client_order_id="c2", order_id=None,
-                        count=5, limit_price=92, outcome="insufficient_funds")
-    assert [r["id"] for r in ledger.unsettled_orders()] == [a]
-    ledger.record_settlement(a, "yes", 5, 92)
-    assert ledger.unsettled_orders() == []
+def test_unsettled_orders_excludes_settled_and_rejected(led):
+    d = led.record_decision(game_id="g", action="buy", reason="in_band", dry_run=False)
+    a = led.record_order(decision_id=d, ticker="T1", client_order_id="c1", order_id="o1",
+                         count=5, limit_price=92, outcome="placed")
+    led.record_order(decision_id=d, ticker="T2", client_order_id="c2", order_id=None,
+                     count=5, limit_price=92, outcome="insufficient_funds")
+    assert [r["id"] for r in led.unsettled_orders()] == [a]
+    led.record_settlement(a, "yes", 5, 92)
+    assert led.unsettled_orders() == []
 
 
-def test_decision_action_is_constrained(ledger):
+def test_decision_action_is_constrained(led):
     import sqlite3
     with pytest.raises(sqlite3.IntegrityError):
-        ledger.record_decision(game_id="g", action="maybe", reason="x", dry_run=True)
+        led.record_decision(game_id="g", action="maybe", reason="x", dry_run=True)
 
 
 def test_skip_reasons_are_recorded(env, ledger, monkeypatch):  # noqa: F811
@@ -166,33 +171,33 @@ def _dry_decision(led, game, reason="in_band_unfunded", ticker="T1", ask=93, lim
                                ticker=ticker, ask_cents=ask, limit_price=limit)
 
 
-def test_paper_candidates_only_in_band_dry_run_decisions(ledger):
-    ok = _dry_decision(ledger, "g1")
-    _dry_decision(ledger, "g2", reason="outside_band:80")                 # not in band
-    _dry_decision(ledger, "g3", dry=False)                                # real-money mode
-    _dry_decision(ledger, "g4", ticker=None)                              # nothing to settle
-    buy = _dry_decision(ledger, "g5", reason="in_band", action="buy")     # funded dry-run buy
-    assert sorted(r["id"] for r in ledger.unsettled_paper_candidates()) == sorted([ok, buy])
+def test_paper_candidates_only_in_band_dry_run_decisions(led):
+    ok = _dry_decision(led, "g1")
+    _dry_decision(led, "g2", reason="outside_band:80")                 # not in band
+    _dry_decision(led, "g3", dry=False)                                # real-money mode
+    _dry_decision(led, "g4", ticker=None)                              # nothing to settle
+    buy = _dry_decision(led, "g5", reason="in_band", action="buy")     # funded dry-run buy
+    assert sorted(r["id"] for r in led.unsettled_paper_candidates()) == sorted([ok, buy])
 
 
-def test_paper_candidates_dedupe_by_game_and_skip_settled(ledger):
-    first = _dry_decision(ledger, "g1")
-    _dry_decision(ledger, "g1")                                           # restart re-evaluated the game
-    assert [r["id"] for r in ledger.unsettled_paper_candidates()] == [first]
-    ledger.record_paper_trade(first, "T1", 93, "yes")
-    assert ledger.unsettled_paper_candidates() == []
+def test_paper_candidates_dedupe_by_game_and_skip_settled(led):
+    first = _dry_decision(led, "g1")
+    _dry_decision(led, "g1")                                           # restart re-evaluated the game
+    assert [r["id"] for r in led.unsettled_paper_candidates()] == [first]
+    led.record_paper_trade(first, "T1", 93, "yes")
+    assert led.unsettled_paper_candidates() == []
 
 
-def test_paper_entry_falls_back_to_ask_when_no_limit_price(ledger):
-    _dry_decision(ledger, "g1", ask=94, limit=None)
-    assert ledger.unsettled_paper_candidates()[0]["entry_cents"] == 94
+def test_paper_entry_falls_back_to_ask_when_no_limit_price(led):
+    _dry_decision(led, "g1", ask=94, limit=None)
+    assert led.unsettled_paper_candidates()[0]["entry_cents"] == 94
 
 
-def test_record_paper_trade_pnl_is_one_contract(ledger):
-    d = _dry_decision(ledger, "g1")
-    assert ledger.record_paper_trade(d, "T1", 93, "yes") == 7 - kalshi_fee_cents(1, 93)
-    d2 = _dry_decision(ledger, "g2", ticker="T2")
-    assert ledger.record_paper_trade(d2, "T2", 93, "no") == -93 - kalshi_fee_cents(1, 93)
+def test_record_paper_trade_pnl_is_one_contract(led):
+    d = _dry_decision(led, "g1")
+    assert led.record_paper_trade(d, "T1", 93, "yes") == 7 - kalshi_fee_cents(1, 93)
+    d2 = _dry_decision(led, "g2", ticker="T2")
+    assert led.record_paper_trade(d2, "T2", 93, "no") == -93 - kalshi_fee_cents(1, 93)
 
 
 def test_unfunded_in_band_skip_row_carries_limit_price(env, ledger, monkeypatch):  # noqa: F811

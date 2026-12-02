@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from nba_trading.dashboard import data
+from nba_trading.dashboard.data import connect_ro
 from nba_trading.ledger import Ledger
 
 
@@ -44,13 +45,13 @@ def seeded(tmp_path):
 
 
 def test_connection_is_read_only(seeded):
-    conn = data.connect_ro(str(seeded))
+    conn = connect_ro(str(seeded))
     with pytest.raises(sqlite3.OperationalError):
         conn.execute("DELETE FROM decisions")
 
 
 def test_trades_and_metrics(seeded):
-    f = data.load_frames(data.connect_ro(str(seeded)))
+    f = data.load_frames(connect_ro(str(seeded)))
     t = f["trades"]
     assert sorted(t["status"]) == ["insufficient_funds", "settled", "settled", "settled", "settled"]
     m = data.trade_metrics(t)
@@ -71,7 +72,7 @@ def test_open_and_unfilled_statuses(tmp_path):
     led.set_filled("ob", 0)
     led.record_settlement(o2, "no", 0, 92)                                  # never filled
     led.close()
-    t = data.load_frames(data.connect_ro(str(tmp_path / "l.sqlite")))["trades"]
+    t = data.load_frames(connect_ro(str(tmp_path / "l.sqlite")))["trades"]
     assert sorted(t["status"]) == ["open", "unfilled"]
     assert data.trade_metrics(t)["settled"] == 0 and data.trade_metrics(t)["open"] == 1
 
@@ -83,7 +84,7 @@ def test_breakeven_win_rate():
 
 def test_implied_edge_numbers(seeded):
     # seeded: 3 wins, 1 loss, all bought at 93c
-    t = data.load_frames(data.connect_ro(str(seeded)))["trades"]
+    t = data.load_frames(connect_ro(str(seeded)))["trades"]
     e = data.implied_edge(t)
     assert (e["n"], e["wins"], e["losses"]) == (4, 3, 1)
     assert e["win_rate"] == 0.75 and e["implied_rate"] == pytest.approx(0.93)
@@ -103,19 +104,19 @@ def test_implied_edge_significant_for_long_perfect_record(tmp_path):
         led.set_filled(f"o{i}", 10)
         led.record_settlement(o, "yes", 10, 93)
     led.close()
-    e = data.implied_edge(data.load_frames(data.connect_ro(str(tmp_path / "l.sqlite")))["trades"])
+    e = data.implied_edge(data.load_frames(connect_ro(str(tmp_path / "l.sqlite")))["trades"])
     assert e["p_value"] == pytest.approx(0.93**70)           # ~0.006
     assert e["edge_pts"] == pytest.approx(7.0)
 
 
 def test_implied_edge_none_without_settled_trades(tmp_path):
     Ledger(str(tmp_path / "l.sqlite")).close()
-    t = data.load_frames(data.connect_ro(str(tmp_path / "l.sqlite")))["trades"]
+    t = data.load_frames(connect_ro(str(tmp_path / "l.sqlite")))["trades"]
     assert data.implied_edge(t) is None and data.pnl_vs_pricing(t).empty
 
 
 def test_pnl_vs_pricing_baseline_is_negative_fees(seeded):
-    t = data.load_frames(data.connect_ro(str(seeded)))["trades"]
+    t = data.load_frames(connect_ro(str(seeded)))["trades"]
     c = data.pnl_vs_pricing(t)
     assert len(c) == 4 and (c["implied_baseline"].diff().dropna() < 0).all()
     assert c["actual"].iloc[-1] == pytest.approx(t[t.status == "settled"]["pnl_cents"].sum() / 100)
@@ -131,7 +132,7 @@ def test_set_kill_switch_creates_and_removes_file(tmp_path):
 
 
 def test_heartbeat_age_and_skip_reasons(seeded):
-    f = data.load_frames(data.connect_ro(str(seeded)))
+    f = data.load_frames(connect_ro(str(seeded)))
     assert 4 < data.heartbeat_age_minutes(f["events"]) < 7
     r = data.skip_reason_counts(f["decisions"])
     assert list(r["reason"]) == ["outside_band"]                    # ':80' detail stripped
@@ -139,7 +140,7 @@ def test_heartbeat_age_and_skip_reasons(seeded):
 
 def test_empty_ledger_is_handled(tmp_path):
     Ledger(str(tmp_path / "l.sqlite")).close()
-    f = data.load_frames(data.connect_ro(str(tmp_path / "l.sqlite")))
+    f = data.load_frames(connect_ro(str(tmp_path / "l.sqlite")))
     assert data.trade_metrics(f["trades"])["settled"] == 0
     assert data.heartbeat_age_minutes(f["events"]) is None
     assert f["paper"].empty
@@ -197,7 +198,7 @@ def _paper_ledger(path, results):
 
 def test_paper_trades_feed_the_same_edge_math(tmp_path):
     _paper_ledger(tmp_path / "l.sqlite", ["yes"] * 9 + ["no"])
-    f = data.load_frames(data.connect_ro(str(tmp_path / "l.sqlite")))
+    f = data.load_frames(connect_ro(str(tmp_path / "l.sqlite")))
     e = data.implied_edge(f["paper"])
     assert (e["n"], e["wins"], e["losses"]) == (10, 9, 1)
     assert e["implied_rate"] == pytest.approx(0.93) and e["edge_pts"] == pytest.approx(-3.0)
@@ -211,7 +212,7 @@ def test_dashboard_loads_a_ledger_written_before_paper_trades_existed(tmp_path):
     conn.execute("DROP TABLE paper_trades")
     conn.commit()
     conn.close()
-    f = data.load_frames(data.connect_ro(str(p)))
+    f = data.load_frames(connect_ro(str(p)))
     assert f["paper"].empty and data.implied_edge(f["paper"]) is None
 
 
@@ -276,7 +277,7 @@ def _recovered_ledger(path):
 
 def test_adopted_trades_count_as_live_trades_and_use_the_price_actually_paid(tmp_path):
     _recovered_ledger(tmp_path / "l.sqlite")
-    t = data.load_frames(data.connect_ro(str(tmp_path / "l.sqlite")))["trades"]
+    t = data.load_frames(connect_ro(str(tmp_path / "l.sqlite")))["trades"]
     by = {r["ticker"]: r for r in t.to_dict("records")}
     assert by["T1"]["status"] == "settled" and by["T2"]["status"] == "settled"      # adopted -> a real trade
     assert by["T1"]["limit_price"] == 93 and by["T1"]["entry_cents"] == pytest.approx(91)
@@ -289,14 +290,14 @@ def test_adopted_trades_count_as_live_trades_and_use_the_price_actually_paid(tmp
 
 def test_implied_edge_uses_the_fill_price_not_the_limit(tmp_path):
     _recovered_ledger(tmp_path / "l.sqlite")
-    t = data.load_frames(data.connect_ro(str(tmp_path / "l.sqlite")))["trades"]
+    t = data.load_frames(connect_ro(str(tmp_path / "l.sqlite")))["trades"]
     e = data.implied_edge(t)
     assert e["implied_rate"] == pytest.approx((0.91 + 0.94) / 2)       # not (0.93 + 0.94) / 2
 
 
 def test_connect_ro_turns_trusted_schema_off(seeded):
     """The synced ledger is downloaded from a bucket, so it is untrusted input."""
-    conn = data.connect_ro(str(seeded))
+    conn = connect_ro(str(seeded))
     assert conn.execute("PRAGMA trusted_schema").fetchone()[0] == 0
     # the read-only open and the frames still work with it off
     assert len(data.load_frames(conn)["decisions"]) > 0
@@ -307,4 +308,4 @@ def test_connect_ro_on_a_garbage_file_raises_a_sqlite_error_the_app_handles(tmp_
     p.write_bytes(b"not a database" * 50)
     import pandas as pd
     with pytest.raises((sqlite3.Error, pd.errors.DatabaseError)):     # pandas wraps sqlite errors
-        data.load_frames(data.connect_ro(str(p)))
+        data.load_frames(connect_ro(str(p)))

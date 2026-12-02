@@ -13,6 +13,7 @@ import time
 import pytest
 
 from nba_trading import config, control, main
+from nba_trading.control import ACK_KEY, KEY, read_ack, read_pause, request_pause, write_ack
 from nba_trading.ledger import Ledger
 from nba_trading.replication.store import control_store_from_env
 from nba_trading.tests.test_control import FakeStore, kill_switch  # noqa: F401  (fixture)
@@ -53,17 +54,17 @@ def test_latch_file_and_ack_written_on_first_paused_read(kill_switch):
 
 
 @pytest.mark.parametrize("tamper", [
-    lambda s: s.data.__setitem__(control.KEY, b'{"paused": false}'),
-    lambda s: s.data.pop(control.KEY),
-    lambda s: s.data.__setitem__(control.KEY, b"{broken"),
-    lambda s: s.data.__setitem__(control.KEY, b'{"paused": false, "pad": "' + b"A" * 50_000 + b'"}'),
-    lambda s: s.data.__setitem__(control.KEY, b""),
+    lambda s: s.data.__setitem__(KEY, b'{"paused": false}'),
+    lambda s: s.data.pop(KEY),
+    lambda s: s.data.__setitem__(KEY, b"{broken"),
+    lambda s: s.data.__setitem__(KEY, b'{"paused": false, "pad": "' + b"A" * 50_000 + b'"}'),
+    lambda s: s.data.__setitem__(KEY, b""),
 ], ids=["false", "deleted", "corrupt", "oversized", "empty"])
 def test_nothing_remote_clears_the_latch(tamper):
     s = FakeStore()
     p, events = _poller(s, config.KILL_SWITCH_FILE)
     main.CONTROL_POLLER = p
-    control.request_pause(s, by="dashboard")
+    request_pause(s, by="dashboard")
     p.poll_once()
     tamper(s)
     for _ in range(3):
@@ -78,9 +79,9 @@ def test_unreadable_key_never_counts_as_an_admin_resume_even_without_the_local_f
     s = FakeStore()
     p, _ = _poller(s, config.KILL_SWITCH_FILE)
     main.CONTROL_POLLER = p
-    control.request_pause(s, by="dashboard")
+    request_pause(s, by="dashboard")
     p.poll_once()
-    s.data[control.KEY] = raw
+    s.data[KEY] = raw
     os.remove(config.KILL_SWITCH_FILE)
     p.poll_once()
     assert p.remote_paused and main.kill_switch_active()
@@ -90,7 +91,7 @@ def test_admin_resume_lets_a_running_bot_trade_again():
     s = FakeStore()
     p, events = _poller(s, config.KILL_SWITCH_FILE)
     main.CONTROL_POLLER = p
-    control.request_pause(s, by="dashboard")
+    request_pause(s, by="dashboard")
     p.poll_once()
     assert main.kill_switch_active()
     out = io.StringIO()
@@ -102,7 +103,7 @@ def test_admin_resume_lets_a_running_bot_trade_again():
     finally:
         control.build_store = orig
         del os.environ["CONTROL_LOCAL_DIR"]
-    assert not os.path.exists(config.KILL_SWITCH_FILE) and control.ACK_KEY not in s.data
+    assert not os.path.exists(config.KILL_SWITCH_FILE) and ACK_KEY not in s.data
     p.poll_once()
     assert not p.remote_paused and not main.kill_switch_active()
 
@@ -147,10 +148,10 @@ def test_latch_file_failure_is_loud_but_pause_holds_in_memory(tmp_path, monkeypa
     s = FakeStore()
     p, events = _poller(s, config.KILL_SWITCH_FILE)
     main.CONTROL_POLLER = p
-    control.request_pause(s, by="a")
+    request_pause(s, by="a")
     p.poll_once()
     assert main.kill_switch_active() and "kill_switch_file_failed" in [e[1] for e in events]
-    assert control.read_ack(s)["latched"] is False
+    assert read_ack(s)["latched"] is False
 
 
 def test_read_ack_semantics():
@@ -263,7 +264,7 @@ def test_first_successful_read_opens_trading_unless_paused():
 
 def test_first_successful_read_with_a_pause_keeps_it_closed():
     s = FakeStore()
-    control.request_pause(s, by="dash")
+    request_pause(s, by="dash")
     p, _ = _poller(s, config.KILL_SWITCH_FILE)
     main.CONTROL_POLLER = p
     p.poll_once()
@@ -429,7 +430,7 @@ def test_pause_latched_by_the_poller_mid_evaluation_stops_the_order(env, monkeyp
 
     class PausingClient(FakeClient):
         def get_orderbook(self, ticker):             # the dashboard presses PAUSE while we evaluate
-            control.request_pause(s, by="dash")
+            request_pause(s, by="dash")
             p.poll_once()
             return super().get_orderbook(ticker)
 
@@ -466,7 +467,7 @@ def test_build_store_uses_the_control_variables(tmp_path, monkeypatch):
     assert control.build_store() is None
     monkeypatch.setenv("CONTROL_LOCAL_DIR", str(tmp_path / "ctl"))
     st = control.build_store()
-    st.put_bytes(control.KEY, b"{}")
+    st.put_bytes(KEY, b"{}")
     assert (tmp_path / "ctl" / "control" / "pause.json").exists()
     assert control.store_configured()
 
@@ -503,18 +504,18 @@ def test_resume_clears_remote_first_and_removes_local_only_after(monkeypatch):
         order.append(("delete", key, os.path.exists(config.KILL_SWITCH_FILE)))
         return real_delete(key)
     s.delete = spy
-    control.request_pause(s, by="dash")
+    request_pause(s, by="dash")
     p, _ = _poller(s, config.KILL_SWITCH_FILE)
     p.poll_once()
     rc, out = _cli(["resume"], s, monkeypatch)
     assert rc == 0 and not os.path.exists(config.KILL_SWITCH_FILE)
-    assert order[0] == ("delete", control.KEY, True)               # local file still present when the key goes
-    assert control.ACK_KEY in [o[1] for o in order] and control.ACK_KEY not in s.data
+    assert order[0] == ("delete", KEY, True)               # local file still present when the key goes
+    assert ACK_KEY in [o[1] for o in order] and ACK_KEY not in s.data
 
 
 def test_resume_leaves_the_local_file_when_the_remote_clear_fails(monkeypatch):
     s = FakeStore()
-    control.request_pause(s, by="dash")
+    request_pause(s, by="dash")
     p, _ = _poller(s, config.KILL_SWITCH_FILE)
     p.poll_once()
     s.down = True
@@ -528,7 +529,7 @@ def test_resume_survives_a_failing_ack_delete(monkeypatch):
     real = s.delete
 
     def delete(key):
-        if key == control.ACK_KEY:
+        if key == ACK_KEY:
             raise ConnectionError("denied")
         return real(key)
     s.delete = delete
@@ -543,12 +544,12 @@ def test_pause_works_with_no_store_and_status_reports_latch_remote_and_ack(monke
     os.remove(config.KILL_SWITCH_FILE)
     s = FakeStore()
     rc, out = _cli(["pause"], s, monkeypatch)
-    assert rc == 0 and os.path.exists(config.KILL_SWITCH_FILE) and control.read_pause(s)["by"] == "cli"
-    control.write_ack(s, "2026-10-29T10:00:00+00:00")
+    assert rc == 0 and os.path.exists(config.KILL_SWITCH_FILE) and read_pause(s)["by"] == "cli"
+    write_ack(s, "2026-10-29T10:00:00+00:00")
     rc, out = _cli(["status"], s, monkeypatch)
     assert rc == 0 and "PRESENT" in out and "PAUSED by cli" in out and "bot acknowledged" in out
-    s.data.pop(control.KEY)
-    s.data.pop(control.ACK_KEY)
+    s.data.pop(KEY)
+    s.data.pop(ACK_KEY)
     rc, out = _cli(["status"], s, monkeypatch)
     assert "no key" in out and "ack: none" in out
 

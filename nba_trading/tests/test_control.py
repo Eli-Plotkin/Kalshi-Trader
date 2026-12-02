@@ -13,6 +13,7 @@ import threading
 import pytest
 
 from nba_trading import config, control, main
+from nba_trading.control import ACK_KEY, ControlPoller, KEY, read_pause, request_pause
 from nba_trading.ledger import Ledger
 from nba_trading.tests.test_main import FakeClient, FakeScheduler, env  # noqa: F401  (fixtures)
 
@@ -352,12 +353,12 @@ def test_start_control_poller_failure_is_an_error_event_not_a_crash(monkeypatch)
 
 def test_start_and_stop_control_poller_with_a_store(monkeypatch):
     s = FakeStore()
-    control.request_pause(s, by="dash")
+    request_pause(s, by="dash")
     monkeypatch.setattr(main, "CONTROL_POLLER", None)
     monkeypatch.setattr(control, "build_store", lambda: s)
     monkeypatch.setattr(config, "CONTROL_POLL_SECONDS", 3600)
     main._start_control_poller()
-    assert isinstance(main.CONTROL_POLLER, control.ControlPoller) and len(_poller_threads()) == 1
+    assert isinstance(main.CONTROL_POLLER, ControlPoller) and len(_poller_threads()) == 1
     main._stop_control_poller()
     assert main.CONTROL_POLLER is None and _poller_threads() == []
 
@@ -381,25 +382,25 @@ def test_frontend_credential_cannot_resume_the_bot_end_to_end():
     """The owner pauses; an attacker holding the frontend credential writes paused:false, deletes the
     key and corrupts it. The bot stays paused through all of it (the latch)."""
     s = FakeStore()
-    p = control.ControlPoller(s, config.KILL_SWITCH_FILE, interval=999)
+    p = ControlPoller(s, config.KILL_SWITCH_FILE, interval=999)
     main.CONTROL_POLLER = p
-    control.request_pause(s, by="dashboard", reason="owner sees a problem")
+    request_pause(s, by="dashboard", reason="owner sees a problem")
     p.poll_once()
     assert p.remote_paused and main.kill_switch_active()
-    s.data[control.KEY] = json.dumps({"paused": False}).encode()
+    s.data[KEY] = json.dumps({"paused": False}).encode()
     p.poll_once()
     assert main.kill_switch_active() and os.path.exists(config.KILL_SWITCH_FILE)
-    s.data.pop(control.KEY)
+    s.data.pop(KEY)
     p.poll_once()
     assert main.kill_switch_active()
-    s.data[control.KEY] = b"{garbage"
+    s.data[KEY] = b"{garbage"
     p.poll_once()
     assert main.kill_switch_active()
-    s.data[control.KEY] = b'{"paused": false, "pad": "' + b"A" * 100_000 + b'"}'
+    s.data[KEY] = b'{"paused": false, "pad": "' + b"A" * 100_000 + b'"}'
     p.poll_once()
     assert main.kill_switch_active() and "too large" in p.last_error
     # and a fresh process (restart) is still paused with the bucket empty or down
-    p2 = control.ControlPoller(FakeStore(), config.KILL_SWITCH_FILE, interval=999)
+    p2 = ControlPoller(FakeStore(), config.KILL_SWITCH_FILE, interval=999)
     main.CONTROL_POLLER = p2
     p2.poll_once()
     assert main.kill_switch_active()
@@ -419,12 +420,12 @@ def test_cli_pause_status_resume(tmp_path, monkeypatch):
     rc, out = _cli(["status"], s, monkeypatch)
     assert rc == 0 and "absent" in out and "not paused" in out
     rc, _ = _cli(["pause", "--reason", "manual"], s, monkeypatch)
-    assert rc == 0 and f.exists() and control.read_pause(s)["reason"] == "manual"
+    assert rc == 0 and f.exists() and read_pause(s)["reason"] == "manual"
     rc, out = _cli(["status"], s, monkeypatch)
     assert "PRESENT" in out and "PAUSED" in out
     rc, _ = _cli(["resume"], s, monkeypatch)
-    assert rc == 0 and not f.exists() and control.read_pause(s) is None
-    assert f.exists() is False and control.ACK_KEY not in s.data
+    assert rc == 0 and not f.exists() and read_pause(s) is None
+    assert f.exists() is False and ACK_KEY not in s.data
 
 
 def test_cli_without_a_store_works_on_the_local_file_and_says_so(tmp_path, monkeypatch):
@@ -442,7 +443,7 @@ def test_cli_resume_reports_failure_when_remote_clear_fails(tmp_path, monkeypatc
     f = tmp_path / "STOP_TRADING"
     monkeypatch.setattr(config, "KILL_SWITCH_FILE", str(f))
     s = FakeStore()
-    control.request_pause(s, by="dash")
+    request_pause(s, by="dash")
     s.down = True
     f.write_text("latched")
     rc, out = _cli(["resume"], s, monkeypatch)

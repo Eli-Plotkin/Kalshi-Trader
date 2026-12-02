@@ -26,6 +26,7 @@ import streamlit as st
 
 from nba_trading import config
 from nba_trading.dashboard import auth, data, freshness, remote
+from nba_trading.dashboard.data import connect_ro
 
 st.set_page_config(page_title="NBA Bot", layout="wide")
 
@@ -141,7 +142,7 @@ def render():
                 f"{REFRESH_SECONDS} s; the banner above shows the sync status.")
         return
     try:
-        conn = data.connect_ro(LEDGER_PATH)
+        conn = connect_ro(LEDGER_PATH)
         try:
             f = data.load_frames(conn)
         finally:

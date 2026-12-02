@@ -467,8 +467,8 @@ def test_remote_app_imports_and_runs_without_kalshi_credentials(tmp_path):
     assert out.returncode == 0 and "ISOLATION_OK" in out.stdout, out.stdout + out.stderr
 
 
-@pytest.mark.skipif(not (ROOT / "nba_trading" / "replication" / "subscriber.py").exists()
-                    or not (ROOT / "nba_trading" / "control.py").exists(),
+@pytest.mark.skipif(not (ROOT / "nba_trading/replication/subscriber.py").exists()
+                    or not (ROOT / "nba_trading/control.py").exists(),
                     reason="replication/control modules not present yet")
 def test_real_replication_and_control_modules_import_without_trading_dependencies(tmp_path):
     script = ("import sys\n"
@@ -477,7 +477,7 @@ def test_real_replication_and_control_modules_import_without_trading_dependencie
               " or m.split('.')[:2] == ['trader','kalshi'] or m == 'nba_trading.main')\n"
               "assert not bad, bad\nprint('OK')\n")
     env = {k: v for k, v in os.environ.items() if k not in ("API_KEY_ID", "PRIVATE_KEY_PATH")}
-    env["PYTHONPATH"] = str(ROOT)
+    env["PYTHONPATH"] = os.pathsep.join([str(ROOT / "src"), str(ROOT)])
     out = subprocess.run([sys.executable, "-c", script], env=env, cwd=str(tmp_path),
                          capture_output=True, text=True, timeout=120)
     assert out.returncode == 0 and "OK" in out.stdout, out.stdout + out.stderr

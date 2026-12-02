@@ -32,6 +32,7 @@ from trader.kalshi.trade import KalshiClient
 from nba_trading import config, strategy, nba_scheduler
 from nba_trading import alerts
 from nba_trading import control
+from nba_trading.control import ControlPoller
 from nba_trading.ledger import InstanceLock, InstanceLockError, Ledger
 from nba_trading.portfolio import HighWaterMark, Portfolio
 
@@ -116,9 +117,9 @@ def _start_control_poller():
         if store is None:
             logging.info("Remote pause disabled (no CONTROL_* / REPLICATION_* bucket configured).")
             return
-        poller = control.ControlPoller(store, config.KILL_SWITCH_FILE, interval=config.CONTROL_POLL_SECONDS,
-                                       alert_after=config.CONTROL_ALERT_AFTER_SECONDS,
-                                       on_event=_event)
+        poller = ControlPoller(store, config.KILL_SWITCH_FILE, interval=config.CONTROL_POLL_SECONDS,
+                               alert_after=config.CONTROL_ALERT_AFTER_SECONDS,
+                               on_event=_event)
         CONTROL_POLLER = poller
         poller.start()
         logging.info("Remote pause poller started.")

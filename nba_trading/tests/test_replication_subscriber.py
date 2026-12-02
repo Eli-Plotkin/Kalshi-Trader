@@ -414,7 +414,8 @@ def test_no_credentialed_modules_are_imported():
     import subprocess
     import sys
     code = ("import sys; import nba_trading.replication.subscriber as s; "
-            "bad=[m for m in sys.modules if m.startswith('kalshi') or m in ('boto3','requests')]; "
+            "bad=[m for m in sys.modules if m.startswith(('kalshi', 'trader.kalshi'))"
+            " or m in ('boto3','requests')]; "
             "print(bad)")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
                          cwd=os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
