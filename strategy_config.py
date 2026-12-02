@@ -17,7 +17,7 @@ Env vars (all optional, all have defaults):
   STRATEGY_MAX_DRAWDOWN_PCT     0..100 — circuit-breaker threshold
   STRATEGY_MAX_EXPOSURE_PCT     0..100 — cap on total open cost as % of equity
 
-Use `misprice_discovery/sweep_bands.py` and friends to figure out which
+Use `misprice_discovery/edge_validation.py` and friends to figure out which
 band makes sense for your dataset — the defaults here are placeholders.
 """
 

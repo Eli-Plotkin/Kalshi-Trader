@@ -26,7 +26,7 @@ COPY requirements-backend.txt ./
 RUN pip install -r requirements-backend.txt
 
 # Application code: only what the bot and replicator import. Research code (misprice_discovery,
-# sportsbook_sourced, archive/), docs and tests are not shipped. (.dockerignore keeps secrets out.)
+# archive/), docs and tests are not shipped. (.dockerignore keeps secrets out.)
 COPY strategy_config.py ./
 COPY kalshi ./kalshi
 COPY nba_trading ./nba_trading

@@ -1,24 +1,24 @@
 # Kalshi-Trader Architecture
 
-*Last updated: 2026-11-29*
+*Last updated: 2026-12-01*
 
-The repo is now sports-only: it hunts for statistically profitable trades in Kalshi sports
-markets. It has two trading systems and a research package. `nba_trading/` runs the
-pre-game favorite-price-band strategy. It is the only package that places real orders and
-the one being prepared for live trading in the cloud (dry run so far, no real order yet).
-`sportsbook_sourced/` prices Kalshi markets against de-margined sportsbook odds, paper-only
-for now. `misprice_discovery/` holds the research scripts and validation tools. Retired
-experiments (the LLM trader, the non-sports research) live in [`archive/`](../archive/README.md).
-See the root [`README.md`](../README.md) for the package inventory and status; this document
-goes one level deeper on how each trading system is put together.
+The repo is sports-only: it hunts for statistically profitable trades in Kalshi sports
+markets. `nba_trading/` runs the pre-game favorite-price-band strategy. It is the only package
+that places real orders and the one being prepared for live trading in the cloud (dry run so
+far, no real order yet). `misprice_discovery/` holds the research scripts and validation tools.
+Retired experiments live in [`archive/`](../archive/README.md). See the root
+[`README.md`](../README.md) for the package inventory and status; this document goes one level
+deeper on how the code is put together.
 
-**If you're looking for the package that can place real orders with real
-money, it's [`nba_trading/`](#part-2--nba_trading-earlier-nba-price-segment-bot),
-not `sportsbook_sourced/`.**
+This document describes the code as it is today. The target layout and its rules are in
+[`repo-structure.md`](repo-structure.md); this document is retired when that migration is done.
 
 ---
 
-## Part 1 — Current: `sportsbook_sourced/`
+## Part 1 — Archived 2026-12-01: `sportsbook_sourced/`
+
+*Moved to [`archive/sportsbook_sourced/`](../archive/sportsbook_sourced/). Kept here as a
+description of that code, which is no longer tested or maintained.*
 
 ### Thesis
 
@@ -150,8 +150,7 @@ decisions), see [`sportsbook_sourced/CLAUDE.md`](../sportsbook_sourced/CLAUDE.md
 Built up to the point of being ready to try with real money, but **it has never
 placed a real order**: it runs as a dry run (the default), and the one real-order
 attempt was rejected by Kalshi's location verification. It is the only package
-that calls `kalshi.client.place_limit_order`; `sportsbook_sourced/` is
-paper/simulated only. The detailed, code-verified picture
+that calls `kalshi.client.place_limit_order`. The detailed, code-verified picture
 (components, data stores, write policies, failure modes, ranked gaps) is in
 [`system-architecture.md`](system-architecture.md); the order-reconciliation design
 is in [`design-g4-reconciliation.md`](design-g4-reconciliation.md); running it on a
