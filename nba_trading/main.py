@@ -32,7 +32,7 @@ from trader.kalshi.trade import KalshiClient
 from trader.ledger.control import ControlPoller
 from trader.ledger.lock import InstanceLock, InstanceLockError
 from trader.ledger.write import Ledger
-from nba_trading import config, strategy, nba_scheduler
+from nba_trading import config, strategy, sizing, nba_scheduler
 from nba_trading import alerts
 from nba_trading import control
 from nba_trading.portfolio import HighWaterMark, Portfolio
@@ -763,14 +763,14 @@ def _pre_game_body(client, portfolio, high_water, scheduler, game, dry_run, atte
         return skip("limit_outside_band")
 
     # --- Dynamic sizing: fraction of equity, capped by cash and total exposure ---
-    shares = strategy.compute_shares_to_buy(
+    shares = sizing.compute_shares_to_buy(
         balance_cents=equity_cents,
         ask_cents=ask_price,
         fraction=config.BANKROLL_FRACTION,
     )
     sized = shares
     ctx["limit_price"] = limit_price          # recorded even on skips: a paper trade uses it
-    shares = strategy.cap_shares(
+    shares = sizing.cap_shares(
         shares, limit_price, balance_cents, equity_cents, open_cost, config.MAX_EXPOSURE_PCT,
     )
     if shares < sized:
