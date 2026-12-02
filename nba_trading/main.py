@@ -31,8 +31,10 @@ from apscheduler.triggers.date import DateTrigger
 from trader.kalshi.trade import KalshiClient
 from trader.ledger.control import ControlPoller
 from trader.ledger.lock import InstanceLock, InstanceLockError
+from trader.engine import sizing
 from trader.ledger.write import Ledger
-from nba_trading import config, strategy, sizing, nba_scheduler
+from trader.strategies.favorite_band import strategy
+from nba_trading import config, nba_scheduler
 from nba_trading import alerts
 from nba_trading import control
 from nba_trading.portfolio import HighWaterMark, Portfolio

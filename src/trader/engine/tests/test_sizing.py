@@ -1,8 +1,8 @@
-"""Tests for nba_trading.sizing: share count from a bankroll fraction, and the cash and exposure caps."""
+"""Tests for trader.engine.sizing: share count from a bankroll fraction, and the cash and exposure caps."""
 
 from __future__ import annotations
 
-from nba_trading.sizing import compute_shares_to_buy
+from trader.engine.sizing import compute_shares_to_buy
 
 
 # ----------------------------------------------------------------------------
@@ -56,7 +56,7 @@ class TestComputeSharesToBuy:
 
 # --- cap_shares ---
 
-from nba_trading.sizing import cap_shares
+from trader.engine.sizing import cap_shares
 
 
 def test_cap_shares_limited_by_cash():

@@ -1,10 +1,10 @@
-"""Tests for nba_trading.strategy — the pure trading-decision functions."""
+"""Tests for trader.strategies.favorite_band.strategy — the pure trading-decision functions."""
 
 from __future__ import annotations
 
 import pytest
 
-from nba_trading.strategy import (
+from trader.strategies.favorite_band.strategy import (
     compute_limit_price,
     get_implied_ask,
     identify_favorite,
